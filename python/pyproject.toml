@@ -1,0 +1,19 @@
+[project]
+name = "mnist-fpga"
+version = "0.1.0"
+description = "Training and quantization pipeline for the MNIST FPGA inference accelerator"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.2",
+    "torchvision>=0.17",
+]
+
+[project.optional-dependencies]
+notebook = ["matplotlib", "jupyter"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
