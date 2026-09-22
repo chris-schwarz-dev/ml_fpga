@@ -18,5 +18,9 @@ python/checkpoints/
 *.fs
 build/
 
+# compiler output (network.v, weight/bias/image .hex files) -- derived
+# from the checkpoint + compiler config, not hand-edited, not committed
+rtl/generated/
+
 # editor/OS
 .DS_Store
