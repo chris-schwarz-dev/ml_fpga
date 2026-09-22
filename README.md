@@ -2,7 +2,7 @@
 
 MLP inference accelerator for MNIST, targeting the Tang Nano 20K (Gowin
 GW2AR-18C). Full architecture decisions and tradeoffs: [`docs/design.md`](docs/design.md).
-Project conventions: [`CLAUDE.md`](CLAUDE.md).
+Project conventions: [`docs/conventions.md`](docs/conventions.md).
 
 Goal: a small, fully-owned, and rigorously verified pipeline from a trained
 model to a running bitstream — favoring measured claims over assumed ones
