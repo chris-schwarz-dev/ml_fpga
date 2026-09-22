@@ -4,16 +4,75 @@ MLP inference accelerator for MNIST, targeting the Tang Nano 20K (Gowin
 GW2AR-18C). Full architecture decisions and tradeoffs: [`docs/design.md`](docs/design.md).
 Project conventions: [`CLAUDE.md`](CLAUDE.md).
 
-Pipeline: PyTorch MLP → PTQ to INT8 → RTL compiler (parameters + `$readmemh`
-weight files) → Yosys/nextpnr-himbaechel → bitstream → UART test harness.
+Goal: a small, fully-owned, and rigorously verified pipeline from a trained
+model to a running bitstream — favoring measured claims over assumed ones
+at every stage (see `docs/design.md` for the reasoning behind each decision
+below).
 
-## Layout
+## Architecture
 
 ```
-python/     training + quantization (this stage is implemented)
-rtl/        Verilog (neuron -> layer -> network), not started yet
+PyTorch model (trained, fp32)
+        │  quantize (PTQ or QAT)
+        ▼
+Quantized model (INT8 weights/activations, per-layer scale)
+        │  "compiler" script
+        ▼
+Generated RTL params + $readmemh weight/bias files
+        │  Yosys + nextpnr-himbaechel
+        ▼
+Bitstream on Tang Nano 20K
+        │  UART (input vectors in, results out)
+        ▼
+Host-side test harness compares FPGA output to golden PyTorch output
+```
+
+- **Model**: parameterized MLP (`neuron` → `layer` → `network` via
+  Verilog `generate`, not hand-written per-size modules) — design.md §2–§3.
+- **Quantization**: PTQ to INT8 first, QAT only if measurement shows it's
+  needed — design.md §6.
+- **Data loading**: weights baked into BRAM at synthesis time; a
+  preloaded on-chip batch of test images enables measuring the
+  accelerator's own throughput independent of the UART link — design.md §4.
+- **Toolchain**: training (WSL2, PyTorch) is split from RTL sim/synthesis/
+  programming (native Windows, OSS CAD Suite) to avoid USB/UART passthrough
+  issues — design.md §5.
+
+## Status
+
+```
+python/     training + quantization — implemented
+rtl/        Verilog (neuron -> layer -> network) — not started
 docs/       design doc
 ```
+
+## Verification & benchmarks
+
+Planned methodology (full detail in `docs/design.md` §9/§12); numbers below
+are filled in as each stage is actually built and measured, not in advance.
+
+- **Accuracy**: fp32 vs. INT8 test accuracy, reported by
+  `mnist_fpga.quantize` (see below).
+- **Correctness**: RTL checked against the *quantized* model's own output
+  via golden-reference testbenches, bottom-up (neuron → layer → network).
+- **Latency/throughput**: measured two ways and compared — UART-streamed
+  (end-to-end, including the host link) vs. an on-chip BRAM-loop over a
+  preloaded image batch (the accelerator's own speed, isolated from UART).
+  Cross-checked via simulated cycle count → real `nextpnr` `Fmax` → an
+  on-chip hardware counter → an oscilloscope trace, in increasing order of
+  rigor.
+- **Determinism**: since the datapath has no data-dependent branching or
+  feedback, every BRAM-loop inference is expected to take an identical
+  cycle count regardless of input — checked per-image, not just averaged.
+
+| Metric | fp32 | INT8 | Notes |
+|---|---|---|---|
+| Test accuracy | _pending_ | _pending_ | `python -m mnist_fpga.quantize` |
+
+| Configuration | Latency/inference | Throughput | Notes |
+|---|---|---|---|
+| UART-streamed | _pending_ | _pending_ | RTL not yet built |
+| BRAM-loop | _pending_ | _pending_ | RTL not yet built |
 
 ## Python: train + quantize
 

@@ -8,6 +8,10 @@ python/data/
 python/checkpoints/
 .ipynb_checkpoints/
 
+# personal fully-commented companion files (not for public repo)
+*.annotated.py
+*.private.md
+
 # RTL toolchain outputs (Icarus/Yosys/nextpnr, once rtl/ is in use)
 *.vcd
 *.vvp
