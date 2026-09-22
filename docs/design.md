@@ -194,7 +194,12 @@ This is the project's central verification story: rather than only claiming the 
 
 ## 13. Open questions to resolve before/while building
 
-- Tang Nano 20K's actual LUT4/BSRAM/hardened-multiplier resources — unresolved, needs the real datasheet.
-- Exact input dimensionality for v1 (full 784-pixel MNIST vs. a downsampled/simplified input) — depends on what fits once neuron fan-in cost is measured.
-- Whether the GW2AR-18C has any hardened multiplier resource at all — changes whether the MAC unit is a hard IP multiplier or LUT-built, and directly affects how many neurons fit.
-- How many test images actually fit in the BRAM-preloaded batch (§4 addendum, §12) once real weight-BRAM usage is known.
+- ~~Tang Nano 20K's actual LUT4/BSRAM/hardened-multiplier resources~~ —
+  **resolved**: 20,736 LUT4, 15,552 FF, 828 Kbit BSRAM (46 blocks), 41,472
+  bit S-SRAM, 2 PLLs, verified against [Sipeed's wiki](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html)
+  (see README for the full table).
+- ~~Whether the GW2AR-18C has any hardened multiplier resource at all~~ —
+  **resolved**: yes, 48× hard 18×18 multipliers, so the MAC unit can use
+  hard IP rather than being LUT-built.
+- Exact input dimensionality for v1 (full 784-pixel MNIST vs. a downsampled/simplified input) — still open, depends on what fits once neuron fan-in cost is measured against the LUT/multiplier budget above.
+- How many test images actually fit in the BRAM-preloaded batch (§4 addendum, §12) — still open, depends on real weight-BRAM usage once the network is sized, against the 828 Kbit total above.

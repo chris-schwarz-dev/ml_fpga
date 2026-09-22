@@ -9,6 +9,24 @@ model to a running bitstream — favoring measured claims over assumed ones
 at every stage (see `docs/design.md` for the reasoning behind each decision
 below).
 
+## Target hardware
+
+Tang Nano 20K (Gowin GW2AR-18C). Resource specs, verified against
+[Sipeed's wiki](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html)
+rather than resale listings — these are the resource budget design
+decisions below are made against (see `docs/design.md` §13):
+
+| Resource | Value |
+|---|---|
+| LUT4 logic cells | 20,736 |
+| Flip-flops | 15,552 |
+| Hardened multipliers | 48× 18×18 (hard IP, not LUT-built) |
+| Block SRAM (B-SRAM) | 828 Kbit across 46 blocks (~18 Kbit/block) |
+| Shadow SRAM (S-SRAM) | 41,472 bits |
+| PLLs | 2 |
+| Onboard SDRAM | 64 Mbit, 32-bit SDR (off-chip, separate from BSRAM) |
+| I/O banks | 8 |
+
 ## Architecture
 
 ```
