@@ -1,0 +1,8 @@
+// layer_tb_biases.hex -- bias memory for layer_tb.v (hand-written).
+// One word per wave, WAVE_SIZE=3 slots of ACC_WIDTH=16 bits, slot 0 =
+// rightmost four digits. Values mirror layer_tb.v's b[] array:
+//   b = 10, -20, 600, 7, -700
+// wave 0: n2 (600) | n1 (-20) | n0 (10)
+0258FFEC000A
+// wave 1: padding | n4 (-700) | n3 (7)
+0000FD440007
