@@ -1,0 +1,19 @@
+// weight_bram_tb.hex -- init file for weight_bram_tb.v (hand-written,
+// not compiler output).
+//
+// Same layout the compiler must emit for a real layer's weight memory,
+// shrunk to NUM_NEURONS=5, WAVE_SIZE=3, NUM_INPUTS=4 (2 waves, 8 words):
+//   address = wave*NUM_INPUTS + j
+//   slot k  = neuron wave*WAVE_SIZE + k, slot 0 = RIGHTMOST two digits
+//   w[n][j] = (n odd ? 0x80 : 0) | n<<4 | j   (odd neurons negative)
+//
+// wave 0: neuron 2 | neuron 1 | neuron 0
+209000
+219101
+229202
+239303
+// wave 1: padding (no neuron 5) | neuron 4 | neuron 3
+0040B0
+0041B1
+0042B2
+0043B3
