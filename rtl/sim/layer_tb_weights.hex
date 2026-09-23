@@ -1,0 +1,19 @@
+// layer_tb_weights.hex -- weight memory for layer_tb.v (hand-written).
+// NUM_NEURONS=5, WAVE_SIZE=3, NUM_INPUTS=4, DATA_WIDTH=8.
+// address = wave*NUM_INPUTS + j, slot k = neuron wave*WAVE_SIZE + k,
+// slot 0 = rightmost two digits. Values mirror layer_tb.v's w[] array:
+//   n0:  2  -1   4   5
+//   n1: -3   7   1  -2
+//   n2: 10   0  -6   3
+//   n3:  1   1   1   1
+//   n4: -8   4   2  -1
+// wave 0: n2 | n1 | n0
+0AFD02
+0007FF
+FA0104
+03FE05
+// wave 1: padding | n4 | n3
+00F801
+000401
+000201
+00FF01
