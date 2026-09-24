@@ -1,0 +1,50 @@
+
+
+
+module network #(
+    parameter DATA_WIDTH = 8,
+    parameter WEIGHT_FILE1 = "",
+    parameter WEIGHT_FILE2 = "",
+    parameter WEIGHT_FILE3 = "",
+    parameter BIAS_FILE1 = "",
+    parameter BIAS_FILE2 = "",
+    parameter BIAS_FILE3 = ""
+)
+(
+    input wire clk,
+    input wire rst,
+    input wire [2:0] l_start,
+    input wire [DATA_WIDTH-1:0] x_in1,
+    output wire [$clog2(196+1)-1:0] x_addr1,
+    output wire [2:0] l_done,
+    output wire [3:0] label,
+    output wire [DATA_WIDTH-1:0] stage_data1,
+    output wire [DATA_WIDTH-1:0] stage_data2
+
+);
+
+    wire [64*8-1:0] l1_out;
+    wire [32*8-1:0] l2_out;
+    wire [10*8-1:0] l3_out;
+    wire [$clog2(65)-1:0] x_addr2;   
+    wire [$clog2(33)-1:0] x_addr3;
+    reg  [DATA_WIDTH-1:0] x_in2, x_in3;
+    assign stage_data1 = l1_out[0 +: DATA_WIDTH];
+    assign stage_data2 = l2_out[0 +: DATA_WIDTH];
+
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_NEURONS(64), .WAVE_SIZE(48), .HAS_ACTIVATION(1), .WEIGHT_FILE(WEIGHT_FILE1), .BIAS_FILE(BIAS_FILE1)) 
+        u_l1  (.clk(clk), .rst(rst), .start_layer(l_start[0]), .x_in(x_in1), .x_addr(x_addr1), .layer_done(l_done[0]), .layer_out(l1_out));
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(64), .NUM_NEURONS(32), .WAVE_SIZE(32), .HAS_ACTIVATION(1), .WEIGHT_FILE(WEIGHT_FILE2), .BIAS_FILE(BIAS_FILE2))  
+        u_l2  (.clk(clk), .rst(rst), .start_layer(l_start[1]), .x_in(x_in2), .x_addr(x_addr2), .layer_done(l_done[1]), .layer_out(l2_out));
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(32), .NUM_NEURONS(10), .WAVE_SIZE(10), .HAS_ACTIVATION(0), .WEIGHT_FILE(WEIGHT_FILE3), .BIAS_FILE(BIAS_FILE3)) 
+        u_l3  (.clk(clk), .rst(rst), .start_layer(l_start[2]), .x_in(x_in3), .x_addr(x_addr3), .layer_done(l_done[2]), .layer_out(l3_out));
+
+    always @(posedge clk) begin
+
+        x_in2 <= (x_addr2 < 64) ? l1_out[x_addr2*DATA_WIDTH +: DATA_WIDTH] : 0;
+        x_in3 <= (x_addr3 < 32) ? l2_out[x_addr3*DATA_WIDTH +: DATA_WIDTH] : 0;
+    end
+    argmax_comb #(.NUM_CLASSES(10), .DATA_WIDTH(DATA_WIDTH)) u_am (.logits(l3_out), .label(label), .max_val());
+
+
+endmodule
