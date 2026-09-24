@@ -1,0 +1,25 @@
+// image_bram_tb.hex -- init file for image_bram_tb.v (hand-written,
+// not compiler output).
+//
+// NUM_INPUTS=5 pixels x NUM_IMAGES=3 images = 15 words, one pixel per word,
+// image i's pixels at addresses i*5 .. i*5+4.
+// value = image<<4 | pixel, so a wrong read names what it actually read.
+//
+// image 0
+00
+01
+02
+03
+04
+// image 1
+10
+11
+12
+13
+14
+// image 2
+20
+21
+22
+23
+24
