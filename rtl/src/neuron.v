@@ -28,29 +28,34 @@ module neuron #(
     reg [$clog2(NUM_INPUTS+1)-1:0] counter;
     sat_shift #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .SHIFT_AMOUNT(SHIFT_AMOUNT)) sat_shift_a (.in(acc_b), .out(out));
 
+    // next-state values computed with blocking assignments into temporaries,
+    // registers themselves only updated with <= (no race with layer.v
+    // reading done on the same edge). Cycle timing is unchanged.
+    reg signed [ACC_WIDTH-1:0] acc_n;
+    reg [$clog2(NUM_INPUTS+1)-1:0] counter_n;
+
     always @(posedge clk) begin
         if (rst==1) begin
-            acc = 0;
-            done = 0;
-            counter = 0;
+            acc <= 0;
+            done <= 1;
+            counter <= 0;
         end
         else begin
             if (start==1) begin
-                acc = 0;
-                done = 0;
-                counter = 0;
+                acc <= 0;
+                done <= 0;
+                counter <= 0;
             end
             else begin
                 if (done==0) begin
-                    acc = acc + x_in*w_in;
-                    counter = counter + 1;
-                    acc_b = acc + b_in;
-                    if(counter == NUM_INPUTS) done=1;
+                    acc_n = acc + x_in*w_in;
+                    counter_n = counter + 1;
+                    acc <= acc_n;
+                    counter <= counter_n;
+                    acc_b <= acc_n + b_in;
+                    if (counter_n == NUM_INPUTS) done <= 1;
                 end
             end
         end
-        
-            
-
     end
 endmodule

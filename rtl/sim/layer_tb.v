@@ -19,10 +19,9 @@
 // layer_out.
 //
 // Two images:
-//   A: first inference after reset -- NO start_layer pulse. neuron.v
-//      auto-starts the instant rst deasserts; pulsing start_layer here
-//      would restart the neurons mid-accumulation (found while debugging
-//      the earlier version of this testbench).
+//   A: first inference after reset, started with a start_layer pulse
+//      (neurons and layer come out of reset idle, done=1, and only run on
+//      start_layer -- the sequencer never relies on an auto-start).
 //   B: next inference without reset -- start_layer pulse only. Checks
 //      that wave_counter/w_base/in_idx all restart correctly.
 //
@@ -155,6 +154,17 @@ module layer_tb;
         end
     endtask
 
+    // after reset the layer must sit idle until start_layer: no wave
+    // advance, no address movement, no done
+    reg idle_chk = 0;
+    always @(negedge clk) begin
+        if (idle_chk && (layer_done !== 0 || x_addr !== 0 || layer_lin.wave_counter !== 0)) begin
+            $display("FAIL: layer not idle after reset (done=%b x_addr=%0d wave=%0d)",
+                     layer_done, x_addr, layer_lin.wave_counter);
+            fail_count = fail_count + 1;
+        end
+    end
+
     initial begin
         w[ 0] =  2; w[ 1] = -1; w[ 2] =  4; w[ 3] =  5;   // n0
         w[ 4] = -3; w[ 5] =  7; w[ 6] =  1; w[ 7] = -2;   // n1
@@ -165,12 +175,18 @@ module layer_tb;
         fail_count = 0;
         start_layer = 0;
 
-        // --- image A: reset, then let the neurons auto-start
+        // --- image A: reset, then start_layer
         x_mem[0] = 10; x_mem[1] = 20; x_mem[2] = -5; x_mem[3] = 3;
 
         rst <= 1;
         @(posedge clk);
         rst <= 0;
+        idle_chk = 1;
+        repeat (4) @(posedge clk);      // idle after reset: must not run
+        idle_chk = 0;
+        start_layer <= 1;
+        @(posedge clk);
+        start_layer <= 0;
 
         wait (layer_done == 1);
         @(negedge clk);

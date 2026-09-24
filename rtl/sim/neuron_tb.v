@@ -1,7 +1,8 @@
 // neuron_tb.v
 //
 // Testbench for neuron.v -- hand/NumPy-computed dot products, directed
-// edge cases (saturation, exact zero, max negative).
+// edge cases (saturation, exact zero, max negative). Every computation is
+// started with a start pulse after reset (neurons come out of reset idle).
 // module_name #(.PARAM(value)) instance_name (.port_a(signal_a), .port_b(signal_b));
 
 
@@ -40,11 +41,20 @@ module neuron_tb#(
         b_in = 10;
         expected = 1;
 
+        start = 0;
         rst = 1;
         clk = 1;
         #1;
         clk = 0;
         rst = 0;
+        #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
         #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];
@@ -72,6 +82,14 @@ module neuron_tb#(
         clk = 0;
         rst = 0;
         #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
+        #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];
             w_in = test_w_in[i];
@@ -85,10 +103,12 @@ module neuron_tb#(
         if(out !==expected) $display("FAIL");
         else $display("PASS 2");
 
-        test_x_in[0] = 100; test_w_in[0] = 100;
-        test_x_in[1] = 100; test_w_in[1] = 100;
-        test_x_in[2] = 100; test_w_in[2] = 100;
-        test_x_in[3] = 100; test_w_in[3] = 100;
+        test_x_in[0] = 60; test_w_in[0] = 60;
+        test_x_in[1] = 60; test_w_in[1] = 60;
+        test_x_in[2] = 60; test_w_in[2] = 60;
+        test_x_in[3] = 60; test_w_in[3] = 60;
+        // 4*60*60 + 1000 = 15400 fits in ACC_WIDTH=16 (100*100 would wrap the
+        // accumulator), >>>2 = 3850 -> saturates high
         b_in = 1000;
         expected = 127;
 
@@ -97,6 +117,14 @@ module neuron_tb#(
         #1;
         clk = 0;
         rst = 0;
+        #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
         #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];
@@ -124,6 +152,14 @@ module neuron_tb#(
         clk = 0;
         rst = 0;
         #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
+        #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];
             w_in = test_w_in[i];
@@ -149,6 +185,14 @@ module neuron_tb#(
         #1;
         clk = 0;
         rst = 0;
+        #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
         #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];
@@ -176,6 +220,14 @@ module neuron_tb#(
         #1;
         clk = 0;
         rst = 0;
+        #1;
+        // idle after reset (done=1), then a start pulse begins the computation
+        if(done!==1) $display("FAIL");   // must be idle after reset
+        start = 1;
+        clk = 1;
+        #1;
+        clk = 0;
+        start = 0;
         #1;
         for (i =0; i<NUM_INPUTS; i = i + 1) begin
             x_in = test_x_in[i];

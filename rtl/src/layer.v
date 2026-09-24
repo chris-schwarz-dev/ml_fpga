@@ -191,7 +191,7 @@ module layer #(
             wave_counter   <= 0;
             w_base         <= 0;
             start_n        <= 0;
-            wave_done_prev <= 0;
+            wave_done_prev <= 1;
         end
         else if (start_layer == 1) begin
             // begin the first wave: neurons see start=1 next edge, real
