@@ -48,6 +48,10 @@
 //   - truncated upload ('I' + 20 bytes, then silence): times out, nothing
 //     sent, the next 'R' is correct
 //
+// With -DTRAINED -DSHIFT1=.. -DSHIFT2=.. -DSHIFT3=.. only one 8-image
+// configuration runs, on the compiler's output (files w1.hex.. in the
+// working directory, run from rtl/generated): rtl/sim/run_tests.sh trained
+//
 // Run from rtl/sim (the .hex paths are relative to it):
 //   python gen_network_tb_hex.py ; python gen_top_tb_hex.py
 //   iverilog -g2012 -Wall -o top_tb.vvp top_tb.v ../src/mnist_accelerator.v ../src/cmd_ctrl.v ../src/clk_reset_gen.v ../src/uart_rx.v ../src/uart_tx.v ../src/sequencer.v ../src/image_bram.v ../src/weight_bram.v ../src/network.v ../src/layer.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/argmax.v ../src/cycle_counter.v ../src/result_buffer.v ../src/dump_ctrl.v
@@ -58,7 +62,16 @@
 module top_chk #(
     parameter NI = 8,
     parameter IMG = "top_tb_img8.hex",
-    parameter NAME = "cfg"
+    parameter NAME = "cfg",
+    // golden labels + the images used for the UART-streamed tests (always
+    // 8 images, independent of NI); the batch itself is IMG
+    parameter LAB = "top_tb_lab8.hex",
+    parameter IMG_STREAM = "top_tb_img8.hex",
+    // network files (rtl/generated/ for the trained model, see TRAINED below)
+    parameter W1 = "network_tb_w1.hex", parameter B1 = "network_tb_b1.hex",
+    parameter W2 = "network_tb_w2.hex", parameter B2 = "network_tb_b2.hex",
+    parameter W3 = "network_tb_w3.hex", parameter B3 = "network_tb_b3.hex",
+    parameter SH1 = 12, parameter SH2 = 12, parameter SH3 = 12
 )
 (
     input wire clk,
@@ -80,9 +93,10 @@ module top_chk #(
         .NUM_IMAGES(NI), .TS_WIDTH(32), .DATA_WIDTH(8),
         .POR_CYCLES(POR), .DEBOUNCE_CYCLES(DEB), .CLKS_PER_BIT(CPB),
         .IMAGE_FILE(IMG),
-        .WEIGHT_FILE1("network_tb_w1.hex"), .BIAS_FILE1("network_tb_b1.hex"),
-        .WEIGHT_FILE2("network_tb_w2.hex"), .BIAS_FILE2("network_tb_b2.hex"),
-        .WEIGHT_FILE3("network_tb_w3.hex"), .BIAS_FILE3("network_tb_b3.hex")
+        .WEIGHT_FILE1(W1), .BIAS_FILE1(B1),
+        .WEIGHT_FILE2(W2), .BIAS_FILE2(B2),
+        .WEIGHT_FILE3(W3), .BIAS_FILE3(B3),
+        .SHIFT1(SH1), .SHIFT2(SH2), .SHIFT3(SH3)
     ) dut (
         .clk27(clk), .rst_btn(btn), .uart_rx_pin(rx_pin), .uart_tx_pin(tx_pin), .led(led)
     );
@@ -378,8 +392,8 @@ module top_chk #(
         for (i = 0; i < 3*NI; i = i + 1) begin rec_start[i] = 0; rec_done[i] = 0; end
         btn = 0;
         rx_pin = 1;
-        $readmemh("top_tb_lab8.hex", labmem);
-        $readmemh("top_tb_img8.hex", imgmem);
+        $readmemh(LAB, labmem);
+        $readmemh(IMG_STREAM, imgmem);
 
         // --- 0. power-on reset
         #1;
@@ -485,8 +499,23 @@ module top_tb;
     wire f0, f1;
     wire [31:0] e0w, e1w;
 
+`ifdef TRAINED
+    // trained model from python -m mnist_fpga.compile: run from rtl/generated
+    // (run_tests.sh trained). The RTL labels must equal labels.hex, which
+    // reference.py computed, so this ties the trained network to the
+    // bit-exact Python model.
+    top_chk #(.NI(8), .IMG("images.hex"), .NAME("trained"),
+              .LAB("labels.hex"), .IMG_STREAM("images.hex"),
+              .W1("w1.hex"), .B1("b1.hex"), .W2("w2.hex"), .B2("b2.hex"),
+              .W3("w3.hex"), .B3("b3.hex"),
+              .SH1(`SHIFT1), .SH2(`SHIFT2), .SH3(`SHIFT3))
+        c0 (.clk(clk), .fin(f0), .errs(e0w));
+    assign f1 = 1'b1;
+    assign e1w = 0;
+`else
     top_chk #(.NI(8), .IMG("top_tb_img8.hex"), .NAME("8img")) c0 (.clk(clk), .fin(f0), .errs(e0w));
     top_chk #(.NI(1), .IMG("top_tb_img1.hex"), .NAME("1img")) c1 (.clk(clk), .fin(f1), .errs(e1w));
+`endif
 
     initial begin
         #200000000;

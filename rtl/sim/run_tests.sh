@@ -3,6 +3,9 @@
 # Usage (Git Bash, from anywhere): rtl/sim/run_tests.sh [name ...]
 #   e.g. rtl/sim/run_tests.sh              all benches
 #        rtl/sim/run_tests.sh top cmd_ctrl only top_tb and cmd_ctrl_tb
+#        rtl/sim/run_tests.sh trained   top_tb on the compiler's output in
+#                                       rtl/generated (python -m mnist_fpga.compile);
+#                                       also run by default when that exists
 # Needs OSS CAD Suite (OSS_CAD overrides its location). Build outputs go to
 # build/sim/ (gitignored). Exit code = number of failing benches.
 
@@ -37,9 +40,28 @@ declare -A FILES=(
 )
 ORDER="relu sat_shift neuron weight_bram image_bram layer argmax network uart_tx uart_rx cycle_counter result_buffer sequencer dump_ctrl cmd_ctrl clk_reset_gen top"
 
+GEN="$SIM_DIR/../generated"
+[ -f "$GEN/model.env" ] && ORDER="$ORDER trained"
 [ $# -gt 0 ] && ORDER="$*"
 fails=0
 for t in $ORDER; do
+    if [ "$t" = trained ]; then
+        [ -f "$GEN/model.env" ] || { echo "trained: no $GEN/model.env, run python -m mnist_fpga.compile"; fails=$((fails+1)); continue; }
+        # shifts of the compiled model; the bench runs in rtl/generated
+        . "$GEN/model.env"
+        log="$OUT/trained_tb.log"
+        if ! iverilog -g2012 -DTRAINED -DSHIFT1=$SHIFT1 -DSHIFT2=$SHIFT2 -DSHIFT3=$SHIFT3 \
+                -o "$OUT/trained_tb.vvp" top_tb.v ${FILES[top]} > "$log" 2>&1; then
+            printf '%-14s COMPILE FAIL (%s)\n' trained "$log"; fails=$((fails+1)); continue
+        fi
+        (cd "$GEN" && vvp -n "$OUT/trained_tb.vvp") >> "$log" 2>&1
+        if grep -q "FAIL" "$log" || ! grep -q "ALL PASS" "$log"; then
+            printf '%-14s FAIL (%s)\n' trained "$log"; fails=$((fails+1))
+        else
+            printf '%-14s pass\n' trained
+        fi
+        continue
+    fi
     [ -n "${FILES[$t]+x}" ] || { echo "unknown bench: $t"; fails=$((fails+1)); continue; }
     log="$OUT/${t}_tb.log"
     if ! iverilog -g2012 -o "$OUT/${t}_tb.vvp" "${t}_tb.v" ${FILES[$t]} > "$log" 2>&1; then
