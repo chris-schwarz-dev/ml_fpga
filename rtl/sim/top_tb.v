@@ -84,7 +84,7 @@ module top_chk #(
         .WEIGHT_FILE2("network_tb_w2.hex"), .BIAS_FILE2("network_tb_b2.hex"),
         .WEIGHT_FILE3("network_tb_w3.hex"), .BIAS_FILE3("network_tb_b3.hex")
     ) dut (
-        .clk27(clk), .rst_n_btn(btn), .uart_rx_pin(rx_pin), .uart_tx_pin(tx_pin), .led(led)
+        .clk27(clk), .rst_btn(btn), .uart_rx_pin(rx_pin), .uart_tx_pin(tx_pin), .led(led)
     );
 
     task err(input [8*48-1:0] msg);
@@ -376,7 +376,7 @@ module top_chk #(
         tcnt = 0;
         for (s = 0; s < 3; s = s + 1) begin cur_start[s] = 0; dnum[s] = 0; end
         for (i = 0; i < 3*NI; i = i + 1) begin rec_start[i] = 0; rec_done[i] = 0; end
-        btn = 1;
+        btn = 0;
         rx_pin = 1;
         $readmemh("top_tb_lab8.hex", labmem);
         $readmemh("top_tb_img8.hex", imgmem);
@@ -434,9 +434,9 @@ module top_chk #(
         wait_high(0, 1000);
         wait_cycles((NI > 2) ? 1200 : 250);
         @(negedge clk);
-        btn = 0;
-        wait_cycles(DEB + 6);
         btn = 1;
+        wait_cycles(DEB + 6);
+        btn = 0;
         wait_cycles(DEB + POR + 20);
         if (dut.rst !== 1'b0) err("rst not released after button");
         check_idle(NI * 3000 + 2000, "after reset mid-run");
