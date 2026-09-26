@@ -14,9 +14,11 @@ measurements and past fixes are in `build_log.md`.
       against the RTL golden labels by `python/tests/test_reference.py`).
       fp32 97.14% → INT8 97.17% test accuracy, shifts 9/8/9. `network.v` /
       `mnist_accelerator.v` take `SHIFT1..3` (default 12).
-- [ ] **Compiler script** (milestone 5): `mlp_int8_hw.npz` → weight/bias/image
-      `.hex` in `layer.v`'s word layout (reader: `mnist_fpga/rtl_hex.py`),
-      per-layer shifts, golden labels from `reference.py`; generate `network.v` / `rtl/generated/`.
+- [x] **Compiler script** (milestone 5): `python -m mnist_fpga.compile`
+      (NumPy only) writes `rtl/generated/` (w/b/images/labels/truth `.hex`,
+      `model.env`, `manifest.json`); `MODEL_DIR=rtl/generated rtl/build.sh`
+      builds it with the trained shifts. `network.v` stays hand-written and
+      parameterised (v1 fixed architecture, design.md �7).
 - [ ] **Full-network sim with trained weights** (milestone 6).
 - [ ] **First run on the board at 27 MHz**: bitstream (`rtl/build.sh`,
       random test weights) and host script `tools/board.py` are ready, not
