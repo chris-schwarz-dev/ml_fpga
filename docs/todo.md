@@ -18,12 +18,14 @@ measurements and past fixes are in `build_log.md`.
       `.hex` in `layer.v`'s word layout (see `rtl/sim/gen_network_tb_hex.py`),
       per-layer shifts, golden labels; generate `network.v` / `rtl/generated/`.
 - [ ] **Full-network sim with trained weights** (milestone 6).
-- [ ] **First bitstream on the board at 27 MHz**, plus a host-side Python
-      serial script: send `R` (batch) and `I` + 196 pixel bytes (streamed,
-      29-byte reply), parse the dump (format in `dump_ctrl.v`), compare
-      labels with golden, time the streamed round trip on the host. If results differ from simulation, try
-      other placement seeds first (apicula#541: seed-dependent signed
-      compare errors on GW2A-18C).
+- [ ] **First run on the board at 27 MHz**: bitstream (`rtl/build.sh`,
+      random test weights) and host script `tools/board.py` are ready, not
+      yet run on hardware. `rtl/build.sh prog`, then
+      `python tools/board.py batch --port COMx --num-images 8 --labels rtl/sim/top_tb_lab8.hex`
+      and `stream --images rtl/sim/top_tb_img8.hex` (same labels). Check that
+      S1 resets (now active high), and the LEDs. If results differ from
+      simulation, try other placement seeds first (`SEED=2 rtl/build.sh`;
+      apicula#541: seed-dependent signed compare errors on GW2A-18C).
 
 ## Later
 
