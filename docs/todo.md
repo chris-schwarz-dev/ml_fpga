@@ -8,15 +8,15 @@ measurements and past fixes are in `build_log.md`.
 - [x] **Build infrastructure**: `rtl/tangnano20k.cst` (pins from Sipeed's
       examples) and `rtl/build.sh` (synth → P&R → pack → `prog`/`flash`).
 - [x] Run-all-testbenches script: `rtl/sim/run_tests.sh`.
-- [ ] **Hardware-matched quantization**: the RTL uses symmetric int8 with
-      zero-point 0 and one power-of-two shift per layer; PyTorch `fbgemm`
-      PTQ uses quint8 activations with zero-points, per-channel weights and
-      float rescaling. Pick a scheme the RTL implements, add a bit-exact
-      integer Python reference model, record fp32 vs INT8 accuracy.
-      `network.v` must pass `SHIFT_AMOUNT` per layer (all default to 12 now).
-- [ ] **Compiler script** (milestone 5): checkpoint → weight/bias/image
-      `.hex` in `layer.v`'s word layout (see `rtl/sim/gen_network_tb_hex.py`),
-      per-layer shifts, golden labels; generate `network.v` / `rtl/generated/`.
+- [x] **Hardware-matched quantization**: `quantize.py` now does symmetric
+      per-tensor int8 with one power-of-two shift per layer;
+      `mnist_fpga/reference.py` is the bit-exact integer model (checked
+      against the RTL golden labels by `python/tests/test_reference.py`).
+      fp32 97.14% → INT8 97.17% test accuracy, shifts 9/8/9. `network.v` /
+      `mnist_accelerator.v` take `SHIFT1..3` (default 12).
+- [ ] **Compiler script** (milestone 5): `mlp_int8_hw.npz` → weight/bias/image
+      `.hex` in `layer.v`'s word layout (reader: `mnist_fpga/rtl_hex.py`),
+      per-layer shifts, golden labels from `reference.py`; generate `network.v` / `rtl/generated/`.
 - [ ] **Full-network sim with trained weights** (milestone 6).
 - [ ] **First run on the board at 27 MHz**: bitstream (`rtl/build.sh`,
       random test weights) and host script `tools/board.py` are ready, not
