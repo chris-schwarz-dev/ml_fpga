@@ -57,7 +57,10 @@ module mnist_accelerator #(
     parameter WEIGHT_FILE3 = "",
     parameter BIAS_FILE1 = "",
     parameter BIAS_FILE2 = "",
-    parameter BIAS_FILE3 = ""
+    parameter BIAS_FILE3 = "",
+    parameter SHIFT1 = 12,                  // per-layer shifts, see network.v
+    parameter SHIFT2 = 12,
+    parameter SHIFT3 = 12
 )
 (
     input wire clk27,
@@ -146,7 +149,8 @@ module mnist_accelerator #(
         .DATA_WIDTH(DATA_WIDTH),
         .WEIGHT_FILE1(WEIGHT_FILE1), .BIAS_FILE1(BIAS_FILE1),
         .WEIGHT_FILE2(WEIGHT_FILE2), .BIAS_FILE2(BIAS_FILE2),
-        .WEIGHT_FILE3(WEIGHT_FILE3), .BIAS_FILE3(BIAS_FILE3)
+        .WEIGHT_FILE3(WEIGHT_FILE3), .BIAS_FILE3(BIAS_FILE3),
+        .SHIFT1(SHIFT1), .SHIFT2(SHIFT2), .SHIFT3(SHIFT3)
     ) u_net (
         .clk(clk), .rst(rst), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
         .l_done(l_done), .label(label), .stage_data1(), .stage_data2()

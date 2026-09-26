@@ -8,7 +8,12 @@ module network #(
     parameter WEIGHT_FILE3 = "",
     parameter BIAS_FILE1 = "",
     parameter BIAS_FILE2 = "",
-    parameter BIAS_FILE3 = ""
+    parameter BIAS_FILE3 = "",
+    // per-layer requantization shift (neuron.v: out = clamp(acc >>> SHIFT)),
+    // chosen by python/src/mnist_fpga/quantize.py
+    parameter SHIFT1 = 12,
+    parameter SHIFT2 = 12,
+    parameter SHIFT3 = 12
 )
 (
     input wire clk,
@@ -32,11 +37,11 @@ module network #(
     assign stage_data1 = l1_out[0 +: DATA_WIDTH];
     assign stage_data2 = l2_out[0 +: DATA_WIDTH];
 
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_NEURONS(64), .WAVE_SIZE(48), .HAS_ACTIVATION(1), .WEIGHT_FILE(WEIGHT_FILE1), .BIAS_FILE(BIAS_FILE1)) 
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_NEURONS(64), .WAVE_SIZE(48), .HAS_ACTIVATION(1), .SHIFT_AMOUNT(SHIFT1), .WEIGHT_FILE(WEIGHT_FILE1), .BIAS_FILE(BIAS_FILE1)) 
         u_l1  (.clk(clk), .rst(rst), .start_layer(l_start[0]), .x_in(x_in1), .x_addr(x_addr1), .layer_done(l_done[0]), .layer_out(l1_out));
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(64), .NUM_NEURONS(32), .WAVE_SIZE(32), .HAS_ACTIVATION(1), .WEIGHT_FILE(WEIGHT_FILE2), .BIAS_FILE(BIAS_FILE2))  
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(64), .NUM_NEURONS(32), .WAVE_SIZE(32), .HAS_ACTIVATION(1), .SHIFT_AMOUNT(SHIFT2), .WEIGHT_FILE(WEIGHT_FILE2), .BIAS_FILE(BIAS_FILE2))  
         u_l2  (.clk(clk), .rst(rst), .start_layer(l_start[1]), .x_in(x_in2), .x_addr(x_addr2), .layer_done(l_done[1]), .layer_out(l2_out));
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(32), .NUM_NEURONS(10), .WAVE_SIZE(10), .HAS_ACTIVATION(0), .WEIGHT_FILE(WEIGHT_FILE3), .BIAS_FILE(BIAS_FILE3)) 
+    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(32), .NUM_NEURONS(10), .WAVE_SIZE(10), .HAS_ACTIVATION(0), .SHIFT_AMOUNT(SHIFT3), .WEIGHT_FILE(WEIGHT_FILE3), .BIAS_FILE(BIAS_FILE3)) 
         u_l3  (.clk(clk), .rst(rst), .start_layer(l_start[2]), .x_in(x_in3), .x_addr(x_addr3), .layer_done(l_done[2]), .layer_out(l3_out));
 
     always @(posedge clk) begin

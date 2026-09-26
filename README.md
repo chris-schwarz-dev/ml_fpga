@@ -85,7 +85,7 @@ are filled in as each stage is actually built and measured, not in advance.
 
 | Metric | fp32 | INT8 | Notes |
 |---|---|---|---|
-| Test accuracy | _pending_ | _pending_ | `python -m mnist_fpga.quantize` |
+| Test accuracy | 97.14% | 97.17% | 196→64→32→10, 15 epochs; INT8 = bit-exact model of the RTL arithmetic (`mnist_fpga.reference`), shifts 9/8/9 (2026-09-26) |
 
 | Configuration | Latency/inference | Throughput | Notes |
 |---|---|---|---|
@@ -100,11 +100,15 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 
 python -m mnist_fpga.train        # downloads MNIST into python/data/, trains fp32 MLP
-python -m mnist_fpga.quantize     # PTQ to INT8, reports fp32 vs int8 accuracy
+python -m mnist_fpga.quantize     # hardware-matched INT8 PTQ, reports fp32 vs int8 accuracy
+python tests/test_reference.py    # integer reference model vs. RTL golden labels
 ```
 
-Checkpoints land in `python/checkpoints/` (`mlp_fp32.pt`, `mlp_int8.pt`), both
-gitignored. See `python -m mnist_fpga.train --help` for architecture/downsample
+Checkpoints land in `python/checkpoints/` (`mlp_fp32.pt`, and
+`mlp_int8_hw.npz`: int8 weights, int biases and per-layer shifts in the form
+the RTL computes), both gitignored. The INT8 scheme is fixed by the RTL:
+symmetric int8, zero-point 0, one power-of-two shift per layer (see
+`mnist_fpga/quantize.py`). See `python -m mnist_fpga.train --help` for architecture/downsample
 knobs.
 
 For the exploration notebook: `pip install -e ".[notebook]"`, then
