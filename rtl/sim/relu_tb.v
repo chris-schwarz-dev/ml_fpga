@@ -20,7 +20,7 @@ module relu_tb#(
             if(out !==expected) $display("FAIL");
 
         end
-        $display("ALL PASS")
+        $display("ALL PASS");
         $finish;
     end
     

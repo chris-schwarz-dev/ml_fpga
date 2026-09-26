@@ -65,7 +65,7 @@ module layer #(
     reg wave_done_prev;
 
     genvar i;
-    integer k;
+    integer k, w;
 
     // flat arrays (not per-instance hierarchical signals), so they can be
     // indexed with a real runtime variable from inside the always block
@@ -137,10 +137,17 @@ module layer #(
     // wave-transition edge, the read lands one edge later (the same edge
     // the neurons see start_n), and the first accumulate is the edge after
     // that -- so b_in is stable for every accumulate of the wave
+    //
+    // RAM_STYLE "logic": this memory is very wide and very shallow
+    // (WAVE_SIZE*ACC_WIDTH x TOTAL_WAVES), and BSRAM block count scales
+    // with width, not depth -- as block RAM, layer 1's 1152 x 2 biases
+    // took 18 of the 46 blocks for 2,304 bits (docs/build_log.md
+    // 2026-09-25). As logic it becomes a small constant table.
     weight_bram #(
         .WIDTH(WAVE_SIZE*ACC_WIDTH),
         .DEPTH(TOTAL_WAVES),
-        .INIT_FILE(BIAS_FILE)
+        .INIT_FILE(BIAS_FILE),
+        .RAM_STYLE("logic")
     ) b_bram (
         .clk(clk),
         .we(1'b0),
@@ -220,14 +227,27 @@ module layer #(
             // to the 0->1 transition, not the level being 1, or this
             // block would re-fire every single cycle wave_done stays high
             if (wave_done && !wave_done_prev) begin
-                for (k = 0; k < WAVE_SIZE; k = k + 1) begin
-                    // guard against the final, partial wave: when
-                    // NUM_NEURONS isn't an exact multiple of WAVE_SIZE,
-                    // some physical instances in the last wave don't
-                    // correspond to any real logical neuron -- their
-                    // results must not be latched anywhere
-                    if ((wave_counter * WAVE_SIZE + k) < NUM_NEURONS) begin
-                        layer_out[(wave_counter * WAVE_SIZE + k) * DATA_WIDTH +: DATA_WIDTH] <= stage_out[k];
+                // loop over waves too, so every layer_out index is an
+                // elaboration-time constant and only the enable
+                // (wave_counter == w) is runtime. Indexing with
+                // wave_counter directly made Yosys build a full-width
+                // barrel shifter per neuron slot (~21.8k LUTs in layer 1,
+                // see docs/build_log.md 2026-09-25)
+                for (w = 0; w < TOTAL_WAVES; w = w + 1) begin
+                    for (k = 0; k < WAVE_SIZE; k = k + 1) begin
+                        // guard against the final, partial wave: when
+                        // NUM_NEURONS isn't an exact multiple of WAVE_SIZE,
+                        // some physical instances in the last wave don't
+                        // correspond to any real logical neuron -- their
+                        // results must not be latched anywhere. Kept as
+                        // its own (constant) if, not &&-ed with the
+                        // runtime wave check, so Yosys prunes the body
+                        // before it ever sees the out-of-range index
+                        if ((w * WAVE_SIZE + k) < NUM_NEURONS) begin
+                            if (wave_counter == w) begin
+                                layer_out[(w * WAVE_SIZE + k) * DATA_WIDTH +: DATA_WIDTH] <= stage_out[k];
+                            end
+                        end
                     end
                 end
 
