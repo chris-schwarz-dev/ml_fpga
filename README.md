@@ -59,9 +59,13 @@ Host-side test harness compares FPGA output to golden PyTorch output
 ## Status
 
 ```
-python/     training + quantization — implemented
-rtl/        Verilog (neuron -> layer -> network) — not started
-docs/       design doc
+python/     training, INT8 quantization, bit-exact reference model, compiler
+            (checkpoint -> $readmemh files) — implemented
+rtl/        Verilog (neuron -> layer -> network, UART, sequencer, top level),
+            testbenches (rtl/sim/run_tests.sh) and build.sh — implemented;
+            trained weights pass full-chip simulation
+tools/      board.py UART harness — board bring-up pending
+docs/       design doc, conventions, build log
 ```
 
 ## Verification & benchmarks
