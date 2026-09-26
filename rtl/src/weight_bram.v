@@ -27,6 +27,9 @@ module weight_bram #(
     parameter WIDTH = 8,
     parameter DEPTH = 196,
     parameter INIT_FILE = "",
+    // Yosys ram_style: "block" (BSRAM) by default; "logic" for wide,
+    // shallow memories where BSRAM would waste whole blocks on width
+    parameter RAM_STYLE = "block",
     // derived, don't override -- declared here rather than as a localparam
     // because the port list below needs it, and Verilog-2005 only allows
     // localparam in the module body. $clog2(1) == 0 would give a zero-width
@@ -52,7 +55,7 @@ module weight_bram #(
     // doesn't matter (see header). Without it, Yosys builds bypass logic to
     // emulate exact collision behavior -- measured at layer-1 size (384 x
     // 392): 11 BSRAM + 779 DFFs without it, 11 BSRAM + 0 DFFs with it.
-    (* ram_style = "block", no_rw_check *)
+    (* ram_style = RAM_STYLE, no_rw_check *)
     reg [WIDTH-1:0] mem [0:DEPTH-1];
 
     // $readmemh path is resolved relative to the directory vvp / yosys is
