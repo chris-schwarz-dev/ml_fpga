@@ -15,6 +15,12 @@
 //   - big:  real layer-1 size (196 x 50, 14-bit memory address vs 8-bit
 //           x_addr). Checks image_base + x_addr isn't truncated: last
 //           pixel of last image, then wrap back to image 0.
+// Stream slot (dut, test 6): written through the raw port at STREAM_BASE;
+// with stream_sel high reads come from it whatever image_base is,
+// next_image is ignored, and dropping stream_sel returns to the same batch
+// image. Also: the batch wraps at NUM_IMAGES, not into the stream slot
+// (test 3 with the extra slot present), and the stream slot at real size
+// (big).
 //
 // Not tested on purpose: read and write to the same address in the same
 // cycle -- undefined by weight_bram.v's contract.
@@ -36,16 +42,17 @@ module image_bram_tb;
 
     localparam NUM_INPUTS = 5;
     localparam NUM_IMAGES = 3;
-    localparam DEPTH = NUM_INPUTS * NUM_IMAGES;
+    localparam DEPTH = NUM_INPUTS * (NUM_IMAGES + 1);     // + stream slot
     localparam ADDR_WIDTH = $clog2(DEPTH);
+    localparam STREAM_BASE = NUM_INPUTS * NUM_IMAGES;
     localparam XA_WIDTH = $clog2(NUM_INPUTS + 1);
 
-    localparam O_ADDR_WIDTH = $clog2(NUM_INPUTS);
+    localparam O_ADDR_WIDTH = $clog2(NUM_INPUTS * 2);
 
     localparam BIG_INPUTS = 196;
     localparam BIG_IMAGES = 50;
-    localparam BIG_DEPTH = BIG_INPUTS * BIG_IMAGES;
-    localparam BIG_ADDR_WIDTH = $clog2(BIG_DEPTH);
+    localparam BIG_DEPTH = BIG_INPUTS * BIG_IMAGES;          // batch part only
+    localparam BIG_ADDR_WIDTH = $clog2(BIG_INPUTS * (BIG_IMAGES + 1));
     localparam BIG_XA_WIDTH = $clog2(BIG_INPUTS + 1);
 
     // the raw write in test 5 targets image 1 while image 2 is current
@@ -57,6 +64,7 @@ module image_bram_tb;
 
     reg rst;
     reg next_image;
+    reg stream_sel;
     reg we;
     reg [XA_WIDTH-1:0] x_addr;
     reg [ADDR_WIDTH-1:0] wr_addr;
@@ -73,6 +81,7 @@ module image_bram_tb;
 
     reg b_rst;
     reg b_next;
+    reg b_sel;
     reg b_we;
     reg [BIG_XA_WIDTH-1:0] b_x_addr;
     reg [BIG_ADDR_WIDTH-1:0] b_wr_addr;
@@ -92,6 +101,7 @@ module image_bram_tb;
         .clk(clk),
         .rst(rst),
         .next_image(next_image),
+        .stream_sel(stream_sel),
         .we(we),
         .x_addr(x_addr),
         .wr_addr(wr_addr),
@@ -107,6 +117,7 @@ module image_bram_tb;
         .clk(clk),
         .rst(o_rst),
         .next_image(o_next),
+        .stream_sel(1'b0),
         .we(o_we),
         .x_addr(o_x_addr),
         .wr_addr(o_wr_addr),
@@ -122,6 +133,7 @@ module image_bram_tb;
         .clk(clk),
         .rst(b_rst),
         .next_image(b_next),
+        .stream_sel(b_sel),
         .we(b_we),
         .x_addr(b_x_addr),
         .wr_addr(b_wr_addr),
@@ -212,6 +224,23 @@ module image_bram_tb;
         end
     endtask
 
+    // same as sweep, for dut's stream slot (written as 0xE0+pixel); img -1
+    task sweep_stream;
+        integer p;
+        integer prev;
+        begin
+            for (p = 0; p <= NUM_INPUTS; p = p + 1) begin
+                @(posedge clk);
+                if (p < NUM_INPUTS) x_addr <= (p * 3) % NUM_INPUTS;
+                @(negedge clk);
+                if (p >= 1) begin
+                    prev = ((p - 1) * 3) % NUM_INPUTS;
+                    check("dut", -1, prev, x_in, 8'hE0 + prev);
+                end
+            end
+        end
+    endtask
+
     task read_big;
         input integer img;
         input integer pix;
@@ -231,6 +260,7 @@ module image_bram_tb;
 
         rst = 1;
         next_image = 0;
+        stream_sel = 0;
         we = 0;
         x_addr = 0;
         wr_addr = 0;
@@ -245,6 +275,7 @@ module image_bram_tb;
 
         b_rst = 1;
         b_next = 0;
+        b_sel = 0;
         b_we = 0;
         b_x_addr = 0;
         b_wr_addr = 0;
@@ -320,6 +351,29 @@ module image_bram_tb;
         pulse_next(1);
         sweep(1);
 
+        // --- 6. stream slot
+        for (i = 0; i < NUM_INPUTS; i = i + 1) begin
+            @(posedge clk);
+            we <= 1;
+            wr_addr <= STREAM_BASE + i;
+            wr_data <= 8'hE0 + i;
+        end
+        @(posedge clk);
+        we <= 0;
+        sweep(1);                     // stream_sel low: still batch image 1
+        @(posedge clk);
+        stream_sel <= 1;
+        sweep_stream;                 // reads the slot, not image_base
+        pulse_next(2);                // ignored while stream_sel is high
+        sweep_stream;
+        @(posedge clk);
+        stream_sel <= 0;
+        sweep(1);                     // back on the same batch image
+        pulse_next(1);
+        sweep(2);
+        pulse_next(1);                // wraps to image 0, not into the slot
+        sweep(0);
+
         // ================= one (NUM_IMAGES=1) =================
         for (i = 0; i < NUM_INPUTS; i = i + 1) begin
             @(posedge clk);
@@ -373,6 +427,23 @@ module image_bram_tb;
         b_next <= 1;
         @(posedge clk);
         b_next <= 0;
+        read_big(0, 0, 8'h3C);
+
+        // stream slot at real size: first and last pixel, then back to batch
+        @(posedge clk);
+        b_we <= 1;
+        b_wr_addr <= BIG_DEPTH;
+        b_wr_data <= 8'h96;
+        @(posedge clk);
+        b_wr_addr <= BIG_DEPTH + BIG_INPUTS - 1;
+        b_wr_data <= 8'h69;
+        @(posedge clk);
+        b_we <= 0;
+        b_sel <= 1;
+        read_big(-1, 0, 8'h96);
+        read_big(-1, BIG_INPUTS - 1, 8'h69);
+        @(posedge clk);
+        b_sel <= 0;
         read_big(0, 0, 8'h3C);
 
         if (fail_count == 0)

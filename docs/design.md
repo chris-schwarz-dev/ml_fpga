@@ -129,6 +129,49 @@ Terminology first, since it affects the design: minimizing **latency** (time fro
 
 **Recommendation: write the datapath unpipelined first, then pipeline reactively based on what nextpnr's actual critical-path timing report says needs it**, rather than pipelining speculatively. This MLP datapath has no feedback loop (data flows strictly layer to layer), so "measure first, then add registers where the critical path actually is" applies cleanly — no need to plan pipeline depth before writing RTL.
 
+### Clock frequency ceilings (brainstorming, 2026-09-25 — not a decision)
+
+> **HARD LIMIT: 275 MHz.** No version of this accelerator can be clocked
+> faster: every neuron uses a hard `MULT9X9`, and Gowin rates those at
+> 275 MHz max (GW2AR-18, speed grade C8/I7, [DS226](https://cdn.gowinsemi.com.cn/DS226E.pdf)
+> Table 3-16). The PLL's 625 MHz ceiling only matters for designs without
+> multipliers.
+
+Datasheet limits (DS226 §3.4, C8/I7, the Tang Nano 20K's grade):
+
+| Block | Limit |
+|---|---|
+| PLL output | 3.9–625 MHz (VCO 500–1250 MHz, PFD 3–500 MHz) |
+| DSP: 9×9 / 18×18 multiply | 275 MHz |
+| DSP: 18×18 multiply-add | 265 MHz |
+| BSRAM read, clock → output | 2.26 ns (no output register), 0.31 ns (output register) |
+| Fabric: FF clock → Q / LUT4 | ~0.2 ns / ~0.3–0.5 ns |
+
+(The DSP table is badly laid out in the PDF; read as 275/275/265 MHz for
+C8/I7 and 220/220/211 MHz for C7/I6.)
+
+Where the project stands (see `build_log.md` for measurements):
+
+| Tier | Clock | Per image | What it takes |
+|---|---|---|---|
+| Now | 27 MHz (board crystal) | ~18 µs | nothing |
+| + PLL | ~94–100 MHz | ~5 µs | `rPLL` instance, recompute `CLKS_PER_BIT` / `DEBOUNCE_CYCLES` |
+| + pipelining | ~150–200 MHz (guess) | ~2.5–3.5 µs | register multiplier in/out, registered BSRAM output, split the layer input mux |
+| Ceiling | 275 MHz | | not reachable in practice (routing, adder chains) |
+
+Measured post-route Fmax is 130.75 MHz. The critical path is layer 2's
+`in_idx` → `+1` → `x_addr2` → 64:1 mux over `l1_out` → `x_in2` (7.65 ns,
+~half routing).
+
+The multipliers' internal registers (`AREG`/`BREG`/`PIPE_REG`/`OUT_REG`) are
+what the 275 MHz rating assumes, but Yosys never uses them: its Gowin mapping
+(`share/yosys/gowin/dsp_map.v`) turns every `*` into a `MULT9X9` with `CLK`
+tied to 0 and all registers off, and doesn't absorb neighbouring FFs. Using
+them means instantiating `MULT9X9` directly in `neuron.v`, with a
+behavioural model for simulation. Each enabled register adds one cycle of
+MAC latency, which costs little here (~1–2 cycles per wave on top of
+`NUM_INPUTS`).
+
 ## 9. Testbench / verification strategy
 
 **Recommendation: golden-reference comparison against the trained model's own quantized (not fp32) output**, using a directed/random/exhaustive testbench methodology.

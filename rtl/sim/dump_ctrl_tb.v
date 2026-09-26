@@ -19,6 +19,8 @@
 //   - dump_start pulses at random cycles while busy ignored (no restart, no extra bytes)
 //   - back-to-back dumps with different data / overflow flags
 //   - reset mid-dump: outputs idle, nothing more is sent, next dump correct
+//   - dump_count: 1 and (for NI=4) 2 images; 0 and > NUM_IMAGES mean all;
+//     changing dump_count during a dump has no effect (sampled at start)
 //
 // Timing convention: inputs driven with non-blocking assignments after
 // @(posedge clk), outputs checked at negedge.
@@ -50,6 +52,8 @@ module dump_ctrl_chk #(
 
     reg rst;
     reg dump_start;
+    reg [AW:0] dump_count;
+    integer n_img;                                  // images expected in this dump
     reg [NS*REC_W-1:0] rd_data_all;
     reg [NS-1:0] ovf;
     wire [AW-1:0] rd_addr;
@@ -61,7 +65,7 @@ module dump_ctrl_chk #(
     wire tx;
 
     dump_ctrl #(.NUM_IMAGES(NI), .NUM_STAGES(NS), .TS_WIDTH(TW), .DATA_WIDTH(DW)) dut (
-        .clk(clk), .rst(rst), .dump_start(dump_start),
+        .clk(clk), .rst(rst), .dump_start(dump_start), .dump_count(dump_count),
         .rd_data_all(rd_data_all), .overflow_all(ovf), .tx_busy(tx_busy),
         .rd_addr(rd_addr), .tx_start(tx_start), .tx_data(tx_data),
         .dump_busy(dump_busy), .dump_done(dump_done)
@@ -91,7 +95,8 @@ module dump_ctrl_chk #(
             n_exp = 0;
             expb[n_exp] = 8'hA5;                         n_exp = n_exp + 1;
             expb[n_exp] = {{(8-NS){1'b0}}, ovf};         n_exp = n_exp + 1;
-            for (a = 0; a < NI; a = a + 1)
+            n_img = (dump_count == 0 || dump_count > NI) ? NI : dump_count;
+            for (a = 0; a < n_img; a = a + 1)
                 for (b = 0; b < NS; b = b + 1) begin
                     rec = mem[b*NI + a];
                     for (c = 0; c < REC_B; c = c + 1) begin
@@ -225,6 +230,7 @@ module dump_ctrl_chk #(
         rx_n = 0;
         rst = 1;
         dump_start = 0;
+        dump_count = NI;
         ovf = 0;
         fill(0);
         repeat (3) @(posedge clk);
@@ -288,6 +294,40 @@ module dump_ctrl_chk #(
         fill(0);
         ovf = 1;
         do_dump(0, 5);
+
+        // --- 6. dump_count
+        fill(0);
+        dump_count = 1;
+        do_dump(0, 5);
+        if (NI >= 3) begin
+            fill(2);
+            dump_count = 2;
+            do_dump(0, 5);
+        end
+        fill(0);
+        dump_count = 0;                 // 0 -> all
+        do_dump(0, 5);
+        fill(1);
+        dump_count = NI + 1;            // too large -> all
+        do_dump(0, 5);
+
+        // --- 7. dump_count changed right after the start: ignored
+        fill(0);
+        dump_count = 1;
+        build_exp;
+        rx_n = 0;
+        i = done_cnt;
+        @(posedge clk);
+        dump_start <= 1;
+        @(posedge clk);
+        dump_start <= 0;
+        dump_count <= NI;
+        running = 1;
+        while (done_cnt == i && rx_n < 1000) @(posedge clk);
+        repeat (5) @(posedge clk);
+        @(negedge clk);
+        if (rx_n != n_exp) err("dump_count not sampled at start");
+        dump_count = NI;
 
         fin = 1;
     end

@@ -32,6 +32,11 @@
 //   3. LAT 7/5/3 again -> same timing as phase 1 (repeatability)
 //   4. reset in the middle of a run: outputs 0, sequencer idle
 //   5. run after that reset completes normally
+//   6. single = 1: exactly one image, same per-image timing, run_done
+//   7. batch right after a single run: full NUM_IMAGES again (single_r
+//      re-sampled), with run pulses carrying single = 1 while busy (ignored,
+//      must not cut the batch short)
+//   8. single held high across idle cycles, then a single run: one image
 //
 // Timing convention: inputs driven with non-blocking assignments right
 // after @(posedge clk), outputs checked at the following negedge.
@@ -52,6 +57,7 @@ module sequencer_tb;
     reg clk = 0;
     reg rst;
     reg run;
+    reg single;
     wire [NUM_LAYERS-1:0] l_done;
     wire [NUM_LAYERS-1:0] l_start;
     wire [NUM_LAYERS-1:0] l_done_evt;
@@ -70,6 +76,7 @@ module sequencer_tb;
         .clk(clk),
         .rst(rst),
         .run(run),
+        .single(single),
         .l_done(l_done),
         .l_start(l_start),
         .l_done_evt(l_done_evt),
@@ -122,6 +129,7 @@ module sequencer_tb;
     reg infl;
     integer k;
     integer sum_lat2;
+    integer run_imgs;                 // images the current run must contain
 
     always @(posedge clk) cyc = cyc + 1;
 
@@ -186,7 +194,7 @@ module sequencer_tb;
                         err("next_image wrong");
                     t_last = cyc;
                     if (exp_layer == NUM_LAYERS - 1) begin
-                        if (exp_img == NUM_IMAGES - 1) exp_kind = K_DONE;
+                        if (exp_img == run_imgs - 1) exp_kind = K_DONE;
                         else begin
                             exp_img = exp_img + 1;
                             exp_layer = 0;
@@ -204,7 +212,7 @@ module sequencer_tb;
                 if (exp_kind != K_DONE) err("unexpected run_done");
                 else begin
                     if (cyc - t_last != 1) err("run_done gap != 1");
-                    if (cyc - t_clear != 1 + (NUM_IMAGES - 1) * (sum_lat2 + NUM_LAYERS)
+                    if (cyc - t_clear != 1 + (run_imgs - 1) * (sum_lat2 + NUM_LAYERS)
                                            + sum_lat2 + (NUM_LAYERS - 1) + 1)
                         err("total run length wrong");
                     runs_done = runs_done + 1;
@@ -225,25 +233,35 @@ module sequencer_tb;
         end
     endtask
 
-    // one-cycle run pulse, accepted at the second edge
-    task do_run;
+    // one-cycle run pulse, accepted at the second edge. single is only
+    // valid during the pulse, then scrambled, to prove it's sampled once.
+    task do_run_s(input s1);
         begin
             @(posedge clk);
             run <= 1;
+            single <= s1;
             @(posedge clk);
             run <= 0;
+            single <= ~s1;
             running = 1;
+            run_imgs = s1 ? 1 : NUM_IMAGES;
             exp_kind = K_CLEAR;
         end
     endtask
 
-    // run pulse that must be ignored (sequencer busy)
+    task do_run;
+        begin do_run_s(0); end
+    endtask
+
+    // run pulse that must be ignored (sequencer busy), with single = 1
     task poke_run;
         begin
             @(posedge clk);
             run <= 1;
+            single <= 1;
             @(posedge clk);
             run <= 0;
+            single <= 0;
         end
     endtask
 
@@ -299,6 +317,8 @@ module sequencer_tb;
         infl = 0;
         rst = 1;
         run = 0;
+        single = 0;
+        run_imgs = NUM_IMAGES;
         set_lat(7, 5, 3);
         repeat (3) @(posedge clk);
         rst <= 0;
@@ -338,7 +358,30 @@ module sequencer_tb;
         wait_run_done(2000);
         repeat (10) @(posedge clk);
 
-        if (runs_done != 4) err("wrong number of completed runs");
+        // --- 6. single-image run
+        do_run_s(1);
+        wait_run_done(2000);
+        repeat (10) @(posedge clk);
+
+        // --- 7. batch right after, pokes with single = 1 while busy
+        do_run;
+        repeat (15) @(posedge clk);
+        poke_run;
+        repeat (30) @(posedge clk);
+        poke_run;
+        wait_run_done(2000);
+        repeat (10) @(posedge clk);
+
+        // --- 8. single held high while idle (no run), then a single run
+        @(posedge clk);
+        single <= 1;
+        repeat (8) @(posedge clk);
+        do_run_s(1);
+        wait_run_done(2000);
+        single <= 0;
+        repeat (10) @(posedge clk);
+
+        if (runs_done != 7) err("wrong number of completed runs");
 
         if (fail_count == 0)
             $display("ALL PASS");

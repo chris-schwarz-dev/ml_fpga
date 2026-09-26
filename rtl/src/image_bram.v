@@ -14,7 +14,13 @@
 //   Only pulse it while layer 1 is idle -- changing image_base mid-image
 //   would mix pixels from two images.
 // - wr_addr is a raw address into the whole memory (all NUM_IMAGES
-//   images), not an in-image pixel index.
+//   images plus the stream slot), not an in-image pixel index.
+// - Stream slot: one extra image slot after the batch, at raw address
+//   STREAM_BASE, for images uploaded over UART (cmd_ctrl.v). While
+//   stream_sel is high, reads come from the stream slot and next_image is
+//   ignored, so a streamed run never moves or overwrites the batch.
+//   $readmemh only fills the batch slots (Icarus warns "not enough words",
+//   harmless).
 
 `default_nettype none
 
@@ -23,13 +29,16 @@ module image_bram #(
     parameter NUM_INPUTS = 196,
     parameter NUM_IMAGES = 50,
     parameter INIT_FILE = "",
-    // derived, don't override -- header parameter rather than localparam
-    // because wr_addr's width needs it (same as weight_bram.v)
-    parameter ADDR_WIDTH = (NUM_INPUTS * NUM_IMAGES > 1) ? $clog2(NUM_INPUTS * NUM_IMAGES) : 1
+    // derived, don't override -- header parameters rather than localparams
+    // because wr_addr's width needs them (same as weight_bram.v), and
+    // cmd_ctrl.v needs STREAM_BASE
+    parameter STREAM_BASE = NUM_INPUTS * NUM_IMAGES,
+    parameter ADDR_WIDTH = $clog2(NUM_INPUTS * (NUM_IMAGES + 1))
 ) (
     input wire clk,
     input wire rst,
     input wire next_image,
+    input wire stream_sel,
     input wire we,
     input wire [$clog2(NUM_INPUTS+1)-1:0] x_addr,
     input wire [ADDR_WIDTH-1:0] wr_addr,
@@ -37,10 +46,13 @@ module image_bram #(
     output wire [DATA_WIDTH-1:0] x_in
 );
 
-    localparam DEPTH = NUM_INPUTS * NUM_IMAGES;
+    localparam DEPTH = NUM_INPUTS * (NUM_IMAGES + 1);
+    localparam LAST_BASE = NUM_INPUTS * (NUM_IMAGES - 1);
 
     reg [ADDR_WIDTH-1:0] image_base;
-    wire [ADDR_WIDTH-1:0] rd_addr = (rst == 1) ? 0 : image_base + x_addr;
+    wire [ADDR_WIDTH-1:0] rd_addr = (rst == 1)        ? 0
+                                  : (stream_sel == 1) ? STREAM_BASE + x_addr
+                                  :                     image_base + x_addr;
 
     weight_bram #(.WIDTH(DATA_WIDTH), .DEPTH(DEPTH), .INIT_FILE(INIT_FILE)) mem_inst (.clk(clk), .we(we), .wr_addr(wr_addr), .wr_data(wr_data), .rd_addr(rd_addr), .rd_data(x_in));
 
@@ -51,8 +63,8 @@ module image_bram #(
             image_base <=0;
         end
         else begin
-            if (next_image==1) begin
-                if (image_base == DEPTH - NUM_INPUTS) image_base <= 0;
+            if (next_image==1 && stream_sel==0) begin
+                if (image_base == LAST_BASE) image_base <= 0;
                 else image_base <= image_base + NUM_INPUTS;
             end
 
