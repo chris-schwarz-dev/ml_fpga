@@ -1,12 +1,10 @@
 // neuron.v
 //
-// Parameterized MAC: NUM_INPUTS, DATA_WIDTH, ACC_WIDTH (sized per layer --
-// 24/22/21 bits for layers 1/2/3, see docs). Flattened-bus in (x_flat,
-// w_flat), wide (ACC_WIDTH) bias in, DATA_WIDTH out. Instantiates
-// sat_shift.v internally as the final step. Always identical -- no
-// activation logic, ever; ReLU lives in layer.v.
-
-
+// Serial MAC: one x_in*w_in product per clock (one MULT9X9) for NUM_INPUTS
+// cycles, accumulating into a wrapping ACC_WIDTH-bit register. Ports: clk,
+// rst, start, x_in, w_in, b_in (ACC_WIDTH bias), out (DATA_WIDTH), done.
+// The bias is added after the last product, then sat_shift.v shifts and
+// saturates to DATA_WIDTH. No activation logic here; ReLU lives in layer.v.
 
 module neuron #(
     parameter DATA_WIDTH = 8,

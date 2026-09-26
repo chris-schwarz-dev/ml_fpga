@@ -155,3 +155,18 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   reproduce `rtl/sim/network_tb_*.hex` byte for byte
   (`python/tests/test_compile.py`). Not yet simulated in RTL or built with
   the trained weights.
+
+## 2026-09-26 — Trained weights in RTL and on the FPGA (commits `b34d43c`, this)
+
+- **Problem**: trained model never run through the RTL or the build.
+- **Cause**: n/a (first run). Checked full-chip `top_tb -DTRAINED` against
+  the bit-exact NumPy labels on 3 selections; a flipped label must FAIL.
+- **Change**: `top_tb.v` parameterised (files, shifts); `run_tests.sh trained`;
+  `neuron.v` header comment only (ports were documented wrongly).
+- **Result**: `first`, `balanced` and `hard` (8 misclassified images) all
+  ALL PASS; negative test fails as expected. Build with `MODEL_DIR=rtl/generated`
+  (shifts 9/8/9, 8 images, seed 1, 27 MHz): LUT4 15,917 (76%), ALU 9,650,
+  DFF 5,443, BSRAM 29, MULT9X9 90; Fmax **94.73 MHz** post-route (was
+  134.92 MHz with random weights; both pass 27 MHz). Cause of the Fmax
+  drop unconfirmed (different netlist after constant/zero-weight
+  optimisation and placement). LUT4 +613. Bitstream not yet run on a board.
