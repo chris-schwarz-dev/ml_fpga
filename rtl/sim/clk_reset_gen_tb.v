@@ -21,6 +21,10 @@
 //   - asynchronous button changes at random sub-cycle times: rst changes
 //     only right after a clk edge, never X
 //   - clk === clk_in
+//   - third configuration with USE_PLL = 1 (simulation stand-in: clk_in
+//     passed through, lock after SIM_LOCK_CYCLES edges): power-on release
+//     is exactly SIM_LOCK_CYCLES + 2 edges later (lock + 2-flop sync), all
+//     button timing afterwards identical
 //
 // Timing convention: button driven at negedge, rst checked 1 time unit
 // after a posedge (after the non-blocking update).
@@ -34,6 +38,8 @@
 module crg_chk #(
     parameter POR = 6,
     parameter DEB = 8,
+    parameter PLL = 0,
+    parameter LOCKC = 20,
     parameter NAME = "cfg"
 )
 (
@@ -44,7 +50,11 @@ module crg_chk #(
     reg btn;
     wire clk, rst;
 
-    clk_reset_gen #(.POR_CYCLES(POR), .DEBOUNCE_CYCLES(DEB)) dut (
+    // extra power-on delay with the PLL stand-in: lock, then 2 sync flops
+    localparam XTRA = PLL ? LOCKC + 2 : 0;
+
+    clk_reset_gen #(.POR_CYCLES(POR), .DEBOUNCE_CYCLES(DEB),
+                    .USE_PLL(PLL), .SIM_LOCK_CYCLES(LOCKC)) dut (
         .clk_in(clk_in), .rst_n_btn(btn), .clk(clk), .rst(rst)
     );
 
@@ -127,8 +137,8 @@ module crg_chk #(
         armed = 1;
 
         // --- 1. power-on: high, then falls after edge POR+1
-        for (i = 1; i <= POR + 6; i = i + 1)
-            at_edge(i < POR + 1, "power-on");
+        for (i = 1; i <= XTRA + POR + 6; i = i + 1)
+            at_edge(i < XTRA + POR + 1, "power-on");
         hold_rst(0, 3 * DEB, "idle after POR");
 
         // --- 2. exact press timing, hold, exact release timing
@@ -237,11 +247,12 @@ module clk_reset_gen_tb;
     reg clk = 0;
     always #5 clk = ~clk;
 
-    wire f0, f1;
-    wire [31:0] e0w, e1w;
+    wire f0, f1, f2;
+    wire [31:0] e0w, e1w, e2w;
 
     crg_chk #(.POR(6), .DEB(8), .NAME("main")) c0 (.clk_in(clk), .fin(f0), .errs(e0w));
     crg_chk #(.POR(3), .DEB(2), .NAME("small")) c1 (.clk_in(clk), .fin(f1), .errs(e1w));
+    crg_chk #(.POR(6), .DEB(8), .PLL(1), .LOCKC(20), .NAME("pll")) c2 (.clk_in(clk), .fin(f2), .errs(e2w));
 
     initial begin
         #2000000;
@@ -250,10 +261,10 @@ module clk_reset_gen_tb;
     end
 
     initial begin
-        wait (f0 && f1);
+        wait (f0 && f1 && f2);
         repeat (3) @(posedge clk);
-        if (e0w + e1w == 0) $display("ALL PASS");
-        else $display("%0d failures", e0w + e1w);
+        if (e0w + e1w + e2w == 0) $display("ALL PASS");
+        else $display("%0d failures", e0w + e1w + e2w);
         $finish;
     end
 endmodule

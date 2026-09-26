@@ -38,10 +38,19 @@
 //   - button reset in the middle of a run: everything stops, nothing is
 //     dumped, leds off, the next 'R' gives a correct stream starting at image 0
 //   - no X on tx/leds after reset, overflow never set
+//   - UART-streamed mode: 'I' + 196 pixels (images from top_tb_img8.hex,
+//     independent of the configuration's batch) -> exactly 29 bytes
+//     (0xA5, flags, 3 records), label = golden label of that image, per-stage
+//     timestamps identical to image 0 of a batch run (same schedule after
+//     clear); two different images back to back
+//   - 'R' after streamed runs: batch stream identical to the first run
+//     (batch images and image pointer untouched by the stream slot)
+//   - truncated upload ('I' + 20 bytes, then silence): times out, nothing
+//     sent, the next 'R' is correct
 //
 // Run from rtl/sim (the .hex paths are relative to it):
 //   python gen_network_tb_hex.py ; python gen_top_tb_hex.py
-//   iverilog -g2012 -Wall -o top_tb.vvp top_tb.v ../src/mnist_accelerator.v ../src/clk_reset_gen.v ../src/uart_rx.v ../src/uart_tx.v ../src/sequencer.v ../src/image_bram.v ../src/weight_bram.v ../src/network.v ../src/layer.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/argmax.v ../src/cycle_counter.v ../src/result_buffer.v ../src/dump_ctrl.v
+//   iverilog -g2012 -Wall -o top_tb.vvp top_tb.v ../src/mnist_accelerator.v ../src/cmd_ctrl.v ../src/clk_reset_gen.v ../src/uart_rx.v ../src/uart_tx.v ../src/sequencer.v ../src/image_bram.v ../src/weight_bram.v ../src/network.v ../src/layer.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/argmax.v ../src/cycle_counter.v ../src/result_buffer.v ../src/dump_ctrl.v
 //   vvp top_tb.vvp
 
 `default_nettype none
@@ -85,8 +94,10 @@ module top_chk #(
         end
     endtask
 
-    // ---------------- golden labels
+    // ---------------- golden labels, images for streaming
     reg [3:0] labmem [0:7];
+    reg [7:0] imgmem [0:8*196-1];
+    integer n_want;                 // bytes expected in the current stream
 
     // ---------------- reference model of the timestamp logging
     integer tcnt;
@@ -137,7 +148,7 @@ module top_chk #(
             end
             #(BT);
             if (tx_pin !== 1'b1) err("stop bit low");
-            if (rx_n >= N_EXP) err("extra byte received");
+            if (rx_n >= n_want) err("extra byte received");
             else rxq[rx_n] = rxv;
             rx_n = rx_n + 1;
         end
@@ -263,13 +274,13 @@ module top_chk #(
     task wait_stream;
         integer t, limit;
         begin
-            limit = N_EXP * CPB * 14 + NI * 3000 + 30000;
+            limit = n_want * CPB * 14 + NI * 3000 + 30000;
             t = 0;
-            while (rx_n < N_EXP && t < limit) begin
+            while (rx_n < n_want && t < limit) begin
                 @(posedge clk);
                 t = t + 1;
             end
-            if (rx_n < N_EXP) err("timeout waiting for stream");
+            if (rx_n < n_want) err("timeout waiting for stream");
             wait_cycles(30 * CPB * 10);
             if (dut.seq_busy !== 1'b0 || dut.dump_busy !== 1'b0) err("still busy after stream");
         end
@@ -304,6 +315,52 @@ module top_chk #(
         end
     endtask
 
+    // ---------------- UART-streamed mode
+    task send_image(input integer k);
+        integer p;
+        begin
+            send_byte(8'h49, 1);
+            for (p = 0; p < 196; p = p + 1) send_byte(imgmem[k*196 + p], 1);
+        end
+    endtask
+
+    // one streamed image k: 29 bytes, golden label, batch-image-0 timestamps
+    task stream_and_verify(input integer k);
+        integer st, q, idx, ok;
+        reg [7:0] e;
+        begin
+            rx_n = 0;
+            n_want = 2 + 3 * 9;
+            send_image(k);
+            wait_stream;
+            if (rx_n != n_want) begin
+                err("streamed: byte count wrong");
+                $display("   received %0d, expected %0d", rx_n, n_want);
+            end
+            for (s = 0; s < 3; s = s + 1)
+                if (dnum[s] != 1) err("streamed: model saw != 1 image");
+            if (rxq[0] !== 8'hA5 || rxq[1] !== 8'h00) err("streamed: header wrong");
+            ok = 1;
+            for (st = 0; st < 3; st = st + 1) begin
+                idx = st * NI;
+                for (q = 0; q < 9; q = q + 1) begin
+                    if (q < 4)      e = rec_start[idx][q*8 +: 8];
+                    else if (q < 8) e = rec_done[idx][(q-4)*8 +: 8];
+                    else            e = (st == 2) ? {4'b0, labmem[k]} : 8'h00;
+                    if (rxq[2 + st*9 + q] !== e) ok = 0;
+                end
+                if (rec_start[idx] != ref_start[idx] || rec_done[idx] != ref_done[idx])
+                    err("streamed: timestamps differ from batch image 0");
+            end
+            if (ok == 0) err("streamed: record bytes wrong");
+            if (rxq[2 + 2*9 + 8] !== {4'b0, labmem[k]}) begin
+                err("streamed: label wrong");
+                $display("   image %0d: got %h expected %h", k, rxq[26], labmem[k]);
+            end
+            n_want = N_EXP;
+        end
+    endtask
+
     // ---------------- stimulus
     integer i;
     initial begin
@@ -311,6 +368,7 @@ module top_chk #(
         fin = 0;
         armed = 0;
         rx_n = 0;
+        n_want = N_EXP;
         have_ref = 0;
         expect_lat[0] = 396;
         expect_lat[1] = 66;
@@ -321,6 +379,7 @@ module top_chk #(
         btn = 1;
         rx_pin = 1;
         $readmemh("top_tb_lab8.hex", labmem);
+        $readmemh("top_tb_img8.hex", imgmem);
 
         // --- 0. power-on reset
         #1;
@@ -389,6 +448,30 @@ module top_chk #(
         wait_stream;
         verify(2);
         check_idle(50, "after run 3");
+
+        // --- 7. UART-streamed images (two different ones, back to back)
+        stream_and_verify(5);
+        check_idle(50, "after streamed image 1");
+        stream_and_verify(2);
+        check_idle(50, "after streamed image 2");
+
+        // --- 8. batch after streaming: unchanged
+        rx_n = 0;
+        send_byte(8'h52, 1);
+        wait_stream;
+        verify(3);
+        check_idle(50, "after run 4");
+
+        // --- 9. truncated upload times out, nothing sent, 'R' still works
+        rx_n = 0;
+        send_byte(8'h49, 1);
+        for (i = 0; i < 20; i = i + 1) send_byte(imgmem[i], 1);
+        check_idle(dut.CMD_TIMEOUT_CYCLES + 500, "after truncated upload");
+        if (rx_n != 0) err("reply to truncated upload");
+        send_byte(8'h52, 1);
+        wait_stream;
+        verify(4);
+        check_idle(50, "after run 5");
 
         fin = 1;
     end

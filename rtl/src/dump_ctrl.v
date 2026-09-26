@@ -6,6 +6,9 @@
 //   then for img = 0..NUM_IMAGES-1, stage = 0..NUM_STAGES-1:
 //     REC_BYTES bytes of that stage's record, LSB first
 //     (start_ts, done_ts, data -- rd_data = {data, done_ts, start_ts})
+// dump_count (sampled at dump_start) is how many images to send: NUM_IMAGES
+// for a batch run, 1 for a UART-streamed single image. 0 or > NUM_IMAGES
+// is treated as NUM_IMAGES.
 // One rd_addr is shared by all buffers; it only changes between images, so
 // rd_data_all is stable while an image is being sent (no latch needed).
 // uart_tx handshake: tx_busy rises one cycle after tx_start, so a byte is
@@ -24,6 +27,7 @@ module dump_ctrl #(
     input wire clk,
     input wire rst,
     input wire dump_start,
+    input wire [ADDR_WIDTH:0] dump_count,
     input wire [NUM_STAGES*(DATA_WIDTH+ 2* TS_WIDTH)-1:0] rd_data_all,
     input wire [NUM_STAGES-1:0] overflow_all,
     input wire tx_busy,
@@ -45,6 +49,7 @@ module dump_ctrl #(
     reg [1:0] phase;
     reg [$clog2(NUM_STAGES+1)-1:0] stage;
     reg [$clog2(REC_BYTES+1)-1:0] byte_cnt;
+    reg [ADDR_WIDTH:0] last_addr;
 
     wire [7:0] byte_out = rd_data_all[stage*REC_W + byte_cnt*8 +: 8];
 
@@ -60,6 +65,7 @@ module dump_ctrl #(
             byte_cnt <= 0;
             rd_addr <= 0;
             tx_data <= 0;
+            last_addr <= NUM_IMAGES - 1;
         end
         else begin
             tx_start <= 0;
@@ -67,6 +73,8 @@ module dump_ctrl #(
             case (state)
                 IDLE : begin
                     if (dump_start==1) begin
+                        last_addr <= (dump_count == 0 || dump_count > NUM_IMAGES)
+                                   ? NUM_IMAGES - 1 : dump_count - 1;
                         stage <= 0;
                         byte_cnt <= 0;
                         rd_addr <= 0;
@@ -124,7 +132,7 @@ module dump_ctrl #(
                                     end
                                     else begin
                                         stage <= 0;
-                                        if (rd_addr != NUM_IMAGES-1) begin
+                                        if (rd_addr != last_addr) begin
                                             rd_addr <= rd_addr + 1;
                                             state <= ADDR;
                                         end

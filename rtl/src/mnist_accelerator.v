@@ -6,13 +6,24 @@
 // only, plus two pieces of glue: the 'R' command decoder that makes the
 // `run` pulse, and the LED mapping.
 //
-// Operation: host sends the byte 'R' (0x52) over UART; the sequencer walks
-// the NUM_IMAGES preloaded images through the 3 layers back-to-back, the
-// three result_buffers log {data, done_ts, start_ts} per image and stage
-// (data = label for the last stage), and when the run is finished dump_ctrl
-// sends the whole log over uart_tx (stream format: see dump_ctrl.v).
-// 'R' is ignored while a run or a dump is in progress; any other byte, and
-// frames with a bad stop bit, are ignored.
+// Operation (host commands decoded by cmd_ctrl.v):
+//   'R' (0x52): the sequencer walks the NUM_IMAGES preloaded images through
+//     the 3 layers back-to-back, the three result_buffers log {data,
+//     done_ts, start_ts} per image and stage (data = label for the last
+//     stage), and when the run is finished dump_ctrl sends the whole log
+//     over uart_tx (stream format: see dump_ctrl.v).
+//   'I' (0x49) + 196 pixel bytes: the image goes into image_bram's stream
+//     slot, one image is run from it, and the same dump format is sent for
+//     that single image (0xA5, flags, 3 records = 29 bytes). The preloaded
+//     batch is not touched.
+// Commands are ignored while a run or a dump is in progress; any other
+// byte, and frames with a bad stop bit, are ignored.
+//
+// Clock: 27 MHz board oscillator, or the rPLL when USE_PLL = 1 (see
+// clk_reset_gen.v). CLK_HZ is derived from the PLL settings, and the UART
+// bit time and debounce time are derived from CLK_HZ, so changing the clock
+// is a parameter change only (still override CLKS_PER_BIT/DEBOUNCE_CYCLES
+// directly in testbenches).
 //
 // Stage i (layer i+1) is rd_data_all[i*REC_W +: REC_W], the order dump_ctrl
 // expects.
@@ -25,8 +36,17 @@ module mnist_accelerator #(
     parameter TS_WIDTH = 32,
     parameter DATA_WIDTH = 8,
     parameter POR_CYCLES = 16,
-    parameter DEBOUNCE_CYCLES = 270000,
-    parameter CLKS_PER_BIT = 234,
+    parameter CLK_IN_HZ = 27_000_000,
+    parameter USE_PLL = 0,
+    parameter PLL_IDIV_SEL = 2,             // 27 MHz * 11/3 = 99 MHz
+    parameter PLL_FBDIV_SEL = 10,
+    parameter PLL_ODIV_SEL = 8,
+    parameter CLK_HZ = USE_PLL ? CLK_IN_HZ / (PLL_IDIV_SEL + 1) * (PLL_FBDIV_SEL + 1)
+                               : CLK_IN_HZ,
+    parameter BAUD = 115_200,
+    parameter CLKS_PER_BIT = (CLK_HZ + BAUD / 2) / BAUD,       // 27 MHz: 234
+    parameter DEBOUNCE_CYCLES = CLK_HZ / 100,                  // 10 ms
+    parameter CMD_TIMEOUT_CYCLES = CLKS_PER_BIT * 10 * 20,     // 20 byte times
     parameter IMAGE_FILE = "",
     parameter WEIGHT_FILE1 = "",
     parameter WEIGHT_FILE2 = "",
@@ -43,13 +63,20 @@ module mnist_accelerator #(
     output wire [5:0] led
 );
     localparam NUM_LAYERS = 3;
+    localparam NUM_INPUTS = 196;
     localparam REC_W = DATA_WIDTH + 2*TS_WIDTH;
     localparam ADDR_WIDTH = (NUM_IMAGES > 1) ? $clog2(NUM_IMAGES) : 1;
+    // image_bram's derived parameters (batch + stream slot)
+    localparam STREAM_BASE = NUM_INPUTS * NUM_IMAGES;
+    localparam IMG_AW = $clog2(NUM_INPUTS * (NUM_IMAGES + 1));
 
     wire clk, rst;
 
-    // sequencer / network / image source
-    wire run;
+    // commands / sequencer / network / image source
+    wire run, single, stream_sel;
+    wire img_we;
+    wire [IMG_AW-1:0] img_wr_addr;
+    wire [7:0] img_wr_data;
     wire seq_busy;
     wire [NUM_LAYERS-1:0] l_start, l_done, l_done_evt;
     wire next_image, clear, run_done;
@@ -69,8 +96,14 @@ module mnist_accelerator #(
     wire [NUM_LAYERS*REC_W-1:0] rd_data_all;
     wire [NUM_LAYERS-1:0] ovf;
     wire dump_busy;
+    // images in the dump: 1 for a streamed run, the batch otherwise
+    wire [ADDR_WIDTH:0] dump_count = single ? 1 : NUM_IMAGES;
 
-    clk_reset_gen #(.POR_CYCLES(POR_CYCLES), .DEBOUNCE_CYCLES(DEBOUNCE_CYCLES)) u_crg (
+    clk_reset_gen #(
+        .POR_CYCLES(POR_CYCLES), .DEBOUNCE_CYCLES(DEBOUNCE_CYCLES),
+        .USE_PLL(USE_PLL), .IDIV_SEL(PLL_IDIV_SEL), .FBDIV_SEL(PLL_FBDIV_SEL),
+        .ODIV_SEL(PLL_ODIV_SEL)
+    ) u_crg (
         .clk_in(clk27), .rst_n_btn(rst_n_btn), .clk(clk), .rst(rst)
     );
 
@@ -79,19 +112,30 @@ module mnist_accelerator #(
         .rx_busy(), .rx_data(rx_data), .rx_error(), .rx_valid(rx_valid)
     );
 
-    assign run = rx_valid && (rx_data == 8'h52) && !seq_busy && !dump_busy;
+    // run_done is in busy too: it's high in the one cycle where the
+    // sequencer is already idle but dump_ctrl hasn't raised dump_busy yet,
+    // and a command accepted there would start a run under the dump
+    cmd_ctrl #(
+        .NUM_INPUTS(NUM_INPUTS), .STREAM_BASE(STREAM_BASE), .ADDR_WIDTH(IMG_AW),
+        .TIMEOUT_CYCLES(CMD_TIMEOUT_CYCLES)
+    ) u_cmd (
+        .clk(clk), .rst(rst), .rx_data(rx_data), .rx_valid(rx_valid),
+        .busy(seq_busy | dump_busy | run_done),
+        .run(run), .single(single), .stream_sel(stream_sel),
+        .img_we(img_we), .img_wr_addr(img_wr_addr), .img_wr_data(img_wr_data)
+    );
 
     sequencer #(.NUM_IMAGES(NUM_IMAGES), .NUM_LAYERS(NUM_LAYERS)) u_seq (
-        .clk(clk), .rst(rst), .run(run), .l_done(l_done),
+        .clk(clk), .rst(rst), .run(run), .single(single), .l_done(l_done),
         .l_start(l_start), .l_done_evt(l_done_evt), .next_image(next_image),
         .clear(clear), .run_done(run_done), .busy(seq_busy), .in_flight()
     );
 
-    image_bram #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_IMAGES(NUM_IMAGES),
+    image_bram #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(NUM_INPUTS), .NUM_IMAGES(NUM_IMAGES),
                  .INIT_FILE(IMAGE_FILE)) u_img (
-        .clk(clk), .rst(rst), .next_image(next_image),
-        .we(1'b0), .x_addr(x_addr1), .wr_addr({$clog2(196*NUM_IMAGES){1'b0}}),
-        .wr_data({DATA_WIDTH{1'b0}}), .x_in(x_in1)
+        .clk(clk), .rst(rst), .next_image(next_image), .stream_sel(stream_sel),
+        .we(img_we), .x_addr(x_addr1), .wr_addr(img_wr_addr),
+        .wr_data(img_wr_data), .x_in(x_in1)
     );
 
     network #(
@@ -130,6 +174,7 @@ module mnist_accelerator #(
     dump_ctrl #(.NUM_IMAGES(NUM_IMAGES), .NUM_STAGES(NUM_LAYERS), .TS_WIDTH(TS_WIDTH),
                 .DATA_WIDTH(DATA_WIDTH)) u_dump (
         .clk(clk), .rst(rst), .dump_start(run_done),
+        .dump_count(dump_count),
         .rd_data_all(rd_data_all), .overflow_all(ovf), .tx_busy(tx_busy),
         .rd_addr(dump_addr), .tx_start(tx_start), .tx_data(tx_data),
         .dump_busy(dump_busy), .dump_done()

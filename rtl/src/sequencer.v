@@ -4,6 +4,10 @@
 // round-trip, feeds network.v, latches results into result_buffer.v.
 // Fixed counter-driven schedule -- must stay data-independent to
 // preserve the determinism claim (identical cycle count per image).
+//
+// single: sampled when run is accepted. 1 = run exactly one image (UART-
+// streamed mode, cmd_ctrl.v), 0 = the whole NUM_IMAGES batch. Timing per
+// image is the same either way.
 
 
 module sequencer #(
@@ -14,6 +18,7 @@ module sequencer #(
     input wire clk,
     input wire rst,
     input wire run,
+    input wire single,
     input wire [NUM_LAYERS-1:0] l_done,
     
     output reg [NUM_LAYERS-1:0] l_start,
@@ -30,6 +35,7 @@ module sequencer #(
     reg [$clog2(NUM_LAYERS)-1:0] layer;
     reg [NUM_LAYERS-1:0] l_done_prev;
     reg [$clog2(NUM_IMAGES):0] img;
+    reg single_r;
 
     assign busy = (state!= IDLE);
 
@@ -46,6 +52,7 @@ module sequencer #(
             layer <= 0;
             img <= 0;
             l_done_prev <=0;
+            single_r <= 0;
 
 
 
@@ -62,6 +69,7 @@ module sequencer #(
                 default : state <= IDLE;
                 IDLE: begin
                     if (run==1) begin
+                        single_r <= single;
                         state <= CLEAR;
                     end
                 end
@@ -88,7 +96,7 @@ module sequencer #(
                         else begin
                             in_flight <= 0;
                             next_image <= 1;
-                            if (img==NUM_IMAGES-1) begin
+                            if (single_r==1 || img==NUM_IMAGES-1) begin
                                 state <= FINISH;
                             end
                             else begin
