@@ -6,7 +6,12 @@
 #   rtl/build.sh                 build build/fpga/mnist_accelerator.fs
 #   rtl/build.sh prog            build, then load into SRAM (lost on power-off)
 #   rtl/build.sh flash           build, then write to the on-board flash
+#   MODEL_DIR=rtl/generated rtl/build.sh
+#                                build the trained model written by
+#                                python -m mnist_fpga.compile
 # Environment:
+#   MODEL_DIR   compiler output dir; its model.env sets HEX_DIR, IMAGE_HEX,
+#               NUM_IMAGES, SHIFT1..3 and the weight/bias file names
 #   HEX_DIR     dir with the $readmemh files (default rtl/sim: random test
 #               weights from gen_network_tb_hex.py, images from
 #               gen_top_tb_hex.py)
@@ -30,8 +35,16 @@ OSS_CAD="${OSS_CAD:-/c/Users/Chris/Downloads/oss-cad-suite}"
 export PATH="$OSS_CAD/bin:$OSS_CAD/lib:$PATH"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "${MODEL_DIR:-}" ]; then
+    set -a; . "$MODEL_DIR/model.env"; set +a
+    HEX_DIR="$MODEL_DIR"
+fi
 HEX_DIR="$(cd "${HEX_DIR:-$ROOT/rtl/sim}" && pwd)"
 IMAGE_HEX="${IMAGE_HEX:-top_tb_img8.hex}"
+SHIFT1="${SHIFT1:-12}"; SHIFT2="${SHIFT2:-12}"; SHIFT3="${SHIFT3:-12}"
+W1_HEX="${W1_HEX:-network_tb_w1.hex}"; B1_HEX="${B1_HEX:-network_tb_b1.hex}"
+W2_HEX="${W2_HEX:-network_tb_w2.hex}"; B2_HEX="${B2_HEX:-network_tb_b2.hex}"
+W3_HEX="${W3_HEX:-network_tb_w3.hex}"; B3_HEX="${B3_HEX:-network_tb_b3.hex}"
 NUM_IMAGES="${NUM_IMAGES:-8}"
 SEED="${SEED:-1}"
 FREQ="${FREQ:-27}"
@@ -45,8 +58,7 @@ mkdir -p "$OUT"
 win() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 
 [ -f "$CHIPDB" ] || { echo "no $CHIPDB -- run tools/build_patched_chipdb.sh"; exit 1; }
-for f in "$IMAGE_HEX" network_tb_w1.hex network_tb_w2.hex network_tb_w3.hex \
-         network_tb_b1.hex network_tb_b2.hex network_tb_b3.hex; do
+for f in "$IMAGE_HEX" "$W1_HEX" "$W2_HEX" "$W3_HEX" "$B1_HEX" "$B2_HEX" "$B3_HEX"; do
     [ -f "$HEX_DIR/$f" ] || { echo "missing $HEX_DIR/$f"; exit 1; }
 done
 
@@ -60,9 +72,10 @@ module top_wrap (
     $TOP #(
         .NUM_IMAGES($NUM_IMAGES),
         .IMAGE_FILE("$IMAGE_HEX"),
-        .WEIGHT_FILE1("network_tb_w1.hex"), .BIAS_FILE1("network_tb_b1.hex"),
-        .WEIGHT_FILE2("network_tb_w2.hex"), .BIAS_FILE2("network_tb_b2.hex"),
-        .WEIGHT_FILE3("network_tb_w3.hex"), .BIAS_FILE3("network_tb_b3.hex")
+        .WEIGHT_FILE1("$W1_HEX"), .BIAS_FILE1("$B1_HEX"),
+        .WEIGHT_FILE2("$W2_HEX"), .BIAS_FILE2("$B2_HEX"),
+        .WEIGHT_FILE3("$W3_HEX"), .BIAS_FILE3("$B3_HEX"),
+        .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3)
     ) u (
         .clk27(clk27), .rst_btn(rst_btn),
         .uart_rx_pin(uart_rx_pin), .uart_tx_pin(uart_tx_pin), .led(led)
