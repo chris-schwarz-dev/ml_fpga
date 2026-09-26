@@ -136,3 +136,22 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   **134.92 MHz** post-route. Critical path is now `dump_ctrl`'s byte
   select (`stage*REC_W + byte_cnt*8`, 7.41 ns), not layer 2's input mux.
   Build takes ~17 min, ~12 of it routing.
+
+## 2026-09-26 — INT8 quantization and compiler (commits `c1a19b3`, compiler)
+
+- **Problem**: no measured accuracy for the RTL arithmetic (int8, one
+  power-of-two shift per layer, 24-bit wrapping accumulator).
+- **Cause**: n/a (first measurement). Checked that the NumPy model
+  `reference.py` reproduces `top_tb`'s golden labels (8/8) with the random
+  test weights.
+- **Change**: `quantize.py` (symmetric per-tensor int8, percentile-calibrated
+  shifts + ±1 validation search), `reference.py`, `rtl_hex.py`,
+  `compile.py` (weights/biases/images/labels `.hex`, `model.env`);
+  `rtl/build.sh` takes `MODEL_DIR` and passes `SHIFT1..3`.
+- **Result**: fp32 97.14% → INT8 **97.17%** on the 10,000 test images
+  (shifts 9/8/9, no biases clamped, saturated outputs 0.075% / 0.026% / 0%
+  per layer). `compile.py`'s torch-free image path gives the identical
+  97.17% (checked against the checkpoint on every run); its hex writers
+  reproduce `rtl/sim/network_tb_*.hex` byte for byte
+  (`python/tests/test_compile.py`). Not yet simulated in RTL or built with
+  the trained weights.
