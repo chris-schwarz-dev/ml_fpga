@@ -16,8 +16,8 @@ Unless an entry says otherwise:
   depend on the values as long as they aren't constant)
 - Tools (OSS CAD Suite, Windows): Yosys 0.69+75, nextpnr-himbaechel
   0.11.1-30-g3e53a0bf, Icarus Verilog 14.0 (devel)
-- Pins (temporary, repo has no `.cst` yet): clk27=4, rst_n_btn=88,
-  uart_rx_pin=70, uart_tx_pin=69, led[0..5]=15..20
+- Pins: `rtl/tangnano20k.cst` (clk27=4, rst_btn=88, uart_rx_pin=70,
+  uart_tx_pin=69, led[0..5]=15..20); built with `rtl/build.sh` since 2026-09-26
 
 Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
 
@@ -114,3 +114,25 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   DFF 5,088, BSRAM 29, MULT9X9 90. The generated database isn't
   byte-reproducible between runs (the installed one differs too), but it
   behaves identically: 0 violations and the same Fmax on the minimal design.
+
+## 2026-09-26 — Pin file, build script, reset button polarity
+
+- **Problem**: no `.cst`, no scripted build. Checking pins against Sipeed's
+  TangNano-20K-example showed key S1 (pin 88) reads **1 while pressed**
+  (their `uart` and `picorv32` examples both invert it), but the top had
+  `rst_n_btn` (active low): on the board the design would sit in reset.
+- **Cause**: confirmed from the Sipeed examples only; not yet checked on
+  hardware.
+- **Change**:
+  - `rtl/src/mnist_accelerator.v`: port `rst_btn` (active high), inverted
+    into `clk_reset_gen`; `rtl/sim/top_tb.v` drives it accordingly
+  - `rtl/tangnano20k.cst`: pins from Sipeed's examples
+  - `rtl/build.sh`: Yosys (split ABC) → nextpnr (patched chipdb) →
+    gowin_pack → openFPGALoader (`prog` / `flash`), parameters via a
+    generated wrapper
+- **Result** (commit `4dfe04d` + this change, random test weights,
+  `NUM_IMAGES` 8, seed 1): 17/17 testbenches pass. LUT4 15,304 (73%),
+  ALU 9,388, DFF 5,141, BSRAM 29, MULT9X9 90; **0 hold violations**, Fmax
+  **134.92 MHz** post-route. Critical path is now `dump_ctrl`'s byte
+  select (`stage*REC_W + byte_cnt*8`, 7.41 ns), not layer 2's input mux.
+  Build takes ~17 min, ~12 of it routing.

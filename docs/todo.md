@@ -5,11 +5,8 @@ measurements and past fixes are in `build_log.md`.
 
 ## Next
 
-- [ ] **Build infrastructure**: commit a `.cst` pin file (clk27=4,
-      rst_n_btn=88, uart_rx_pin=70, uart_tx_pin=69, led[0..5]=15..20,
-      verify against the Tang Nano 20K schematic) and a synth → P&R → pack →
-      program script (Yosys ABC9 workaround, `--chipdb` from
-      `tools/build_patched_chipdb.sh`).
+- [x] **Build infrastructure**: `rtl/tangnano20k.cst` (pins from Sipeed's
+      examples) and `rtl/build.sh` (synth → P&R → pack → `prog`/`flash`).
 - [x] Run-all-testbenches script: `rtl/sim/run_tests.sh`.
 - [ ] **Hardware-matched quantization**: the RTL uses symmetric int8 with
       zero-point 0 and one power-of-two shift per layer; PyTorch `fbgemm`

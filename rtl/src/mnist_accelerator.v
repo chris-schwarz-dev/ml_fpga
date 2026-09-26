@@ -28,6 +28,10 @@
 // Stage i (layer i+1) is rd_data_all[i*REC_W +: REC_W], the order dump_ctrl
 // expects.
 //
+// Reset button: rst_btn is the board's S1 key, which reads 1 while
+// pressed (Sipeed's examples invert it too); clk_reset_gen takes it
+// inverted.
+//
 // LEDs (active low): led[0] run in progress, led[1] dump in progress,
 // led[2] result buffer overflow, led[5:3] off.
 
@@ -57,7 +61,7 @@ module mnist_accelerator #(
 )
 (
     input wire clk27,
-    input wire rst_n_btn,
+    input wire rst_btn,              // S1 (pin 88), high while pressed
     input wire uart_rx_pin,
     output wire uart_tx_pin,
     output wire [5:0] led
@@ -104,7 +108,7 @@ module mnist_accelerator #(
         .USE_PLL(USE_PLL), .IDIV_SEL(PLL_IDIV_SEL), .FBDIV_SEL(PLL_FBDIV_SEL),
         .ODIV_SEL(PLL_ODIV_SEL)
     ) u_crg (
-        .clk_in(clk27), .rst_n_btn(rst_n_btn), .clk(clk), .rst(rst)
+        .clk_in(clk27), .rst_n_btn(~rst_btn), .clk(clk), .rst(rst)
     );
 
     uart_rx #(.DATA_WIDTH(8), .CLKS_PER_BIT(CLKS_PER_BIT)) u_rx (
