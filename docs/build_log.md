@@ -262,3 +262,26 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   UART-streamed round trip mean 25.84 ms (wire time alone 19.62 ms). This
   confirms apicula#544 as the actual cause, not a coincidence — first
   successful board run of the accelerator with the trained model.
+
+## 2026-09-27 — Arduino Uno CPU-baseline: garbled serial output, then clean run
+
+- **Problem**: `arduino/mnist_uno/mnist_uno.ino` on a real Uno printed two
+  clean lines (banner, `in_dim=...`) then garbage bytes for the rest of
+  the output.
+- **Cause**: Serial Monitor baud rate didn't match the sketch's
+  `Serial.begin(115200)`. Confirmed: after setting the terminal to 115200,
+  output is clean end to end. (Also added, as a general precaution and
+  still in the sketch: a `free_ram()` probe and a `delay(1500)` after
+  `Serial.begin()` to guard against USB-serial settling issues, and a
+  per-sample progress dot in the correctness loop — none of these were
+  the actual cause here.)
+- **Change**: none to the model/logic; diagnostics added to
+  `mnist_uno.ino` (`free_ram()`, progress dots, startup delay) stay in
+  place for future runs.
+- **Result**: correctness **30/30** on the embedded MNIST sample images;
+  free RAM after the correctness loop: 1732 bytes (plenty of headroom out
+  of 2048 total). Throughput (200 iters, one image, after 20-iter
+  warmup): **65.00 ms/image**, 15.4 img/s, 1,040,078 cycles/image @
+  16 MHz — the CPU-baseline datapoint at the low end of the FPGA vs. CPU
+  vs. GPU comparison (see `tools/cpu_int8_benchmark.cpp`,
+  `tools/gpu_int8_benchmark.cu`).
