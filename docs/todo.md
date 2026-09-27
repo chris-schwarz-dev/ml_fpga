@@ -19,15 +19,23 @@ measurements and past fixes are in `build_log.md`.
       `model.env`, `manifest.json`); `MODEL_DIR=rtl/generated rtl/build.sh`
       builds it with the trained shifts. `network.v` stays hand-written and
       parameterised (v1 fixed architecture, design.md §7).
-- [ ] **Full-network sim with trained weights** (milestone 6).
-- [ ] **First run on the board at 27 MHz**: bitstream (`rtl/build.sh`,
-      random test weights) and host script `tools/board.py` are ready, not
-      yet run on hardware. `rtl/build.sh prog`, then
-      `python tools/board.py batch --port COMx --num-images 8 --labels rtl/sim/top_tb_lab8.hex`
-      and `stream --images rtl/sim/top_tb_img8.hex` (same labels). Check that
-      S1 resets (now active high), and the LEDs. If results differ from
-      simulation, try other placement seeds first (`SEED=2 rtl/build.sh`;
-      apicula#541: seed-dependent signed compare errors on GW2A-18C).
+- [x] **Full-network sim with trained weights** (milestone 6): `top_tb
+      -DTRAINED`, all real images + negative test pass (commit `b34d43c`).
+- [x] **First run on the board at 27 MHz**: ran both weight sets
+      (trained, `rtl/generated/`; random test, `rtl/sim/`) via `batch` and
+      `stream` on COM4 — both initially gave ~87.5% wrong, deterministic,
+      seed-independent labels. Root cause: apicula#544 (GW2A `MULT9X9`
+      computes an unsigned product when sign inputs aren't registered,
+      which is what `neuron.v`'s combinational per-cycle MAC does).
+      **Required**: run `tools/patch_gowin_pack.sh` once per OSS CAD Suite
+      install before building for real hardware -- simulation doesn't
+      exercise the buggy path, so it can't catch this. With the patch,
+      both weight sets pass 8/8 on hardware, batch and stream, matching
+      simulation exactly (docs/build_log.md, 2026-09-27).
+- [ ] Re-check `tools/patch_gowin_pack.sh` after any apycula upgrade (it
+      errors loudly instead of silently no-op'ing if the surrounding code
+      no longer matches, but the fix should also be proposed upstream to
+      apicula so this stops being a local patch).
 
 ## Later
 

@@ -170,3 +170,95 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   134.92 MHz with random weights; both pass 27 MHz). Cause of the Fmax
   drop unconfirmed (different netlist after constant/zero-weight
   optimisation and placement). LUT4 +613. Bitstream not yet run on a board.
+
+## 2026-09-27 — First board run: 7/8 wrong labels, seed 1
+
+- **Problem**: `MODEL_DIR=rtl/generated rtl/build.sh prog` (seed 1, 27 MHz,
+  trained weights) loaded onto the Tang Nano 20K without error, but
+  `tools/board.py batch --port COM4 --num-images 8 --labels
+  rtl/generated/labels.hex` got only 1/8 labels right (image 2; images
+  0,1,3-7 wrong). Timing was as expected and fully deterministic across the
+  batch: 398/68/36 cycles/layer, 504 total, every image, at 27 MHz — i.e.
+  not a UART/framing/reset problem, the run completes cleanly and on
+  schedule, just with wrong answers.
+- **Cause**: unconfirmed. Same netlist source passed `top_tb -DTRAINED`
+  in simulation (commit `b34d43c`, all real images + negative test), so
+  this is a placement/routing-stage divergence from the simulated logic,
+  not an RTL bug. Prime suspect per `docs/todo.md`: apicula#541
+  (seed-dependent signed-compare errors on GW2A-18C nextpnr-himbaechel
+  placement). Not yet isolated further (e.g. dumping intermediate layer
+  outputs, or comparing against the random-test-weight bitstream which
+  hasn't been run on hardware either).
+- **Change**: none yet.
+- **Result**: board bring-up blocked on this mismatch. Next: rebuild with
+  `SEED=2` (and other seeds) to see if the error is seed-dependent as
+  apicula#541 predicts.
+
+## 2026-09-27 — Seed 2 gives bit-identical wrong output — not apicula#541
+
+- **Problem**: rebuilt the same trained-weight config with `SEED=2`
+  (different placement: Fmax 98.13 MHz vs. 94.73 MHz at seed 1, same
+  utilization). Loaded and ran fine, but produced the exact same labels
+  and cycle counts as seed 1, byte for byte (398/68/36 cycles/layer, 504
+  total, 1/8 correct — only image 2).
+- **Cause**: rules out apicula#541 (seed-dependent signed-compare
+  placement bug) as the cause, since two different placements gave
+  identical wrong output. Points instead at something placement-
+  independent: most likely the weight/image `$readmemh` data getting
+  packed incorrectly into BSRAM `INIT` bits by the toolchain (simulation
+  reads the `.hex` files directly and never exercises that packing step),
+  or an RTL bug that the trained weights trigger and the random test
+  weights/images don't. `argmax`'s combinational signed `>` compare
+  (`rtl/src/argmax.v`, `argmax_node`) remains a suspect either way, since
+  it's exactly the shape of logic apicula issues target, but nothing
+  specific implicates it yet.
+- **Change**: none yet.
+- **Result**: next: rebuild with the *random test weights* (`rtl/sim/`
+  default, `bash rtl/build.sh prog`, no `MODEL_DIR`) — this config already
+  passed simulation and isolates whether the general weight/image BRAM
+  path works on hardware at all, independent of the trained model's data.
+
+## 2026-09-27 — Random test weights fail the same way; root cause found (apicula#544)
+
+- **Problem**: rebuilt with the random test weights/images (`bash
+  rtl/build.sh prog`, no `MODEL_DIR`; LUT4 15,304, Fmax 134.92 MHz,
+  matching the known-good simulation build). Also only 1/8 correct
+  (`rtl/sim/top_tb_lab8.hex`), different wrong labels than the trained-
+  weight run but the same 398/68/36/504-cycle timing. So the bug is
+  independent of both the specific weight data and the placement seed —
+  it's systematic.
+- **Cause**: found via `gh issue view 541/544 -R YosysHQ/apicula`.
+  apicula#544: on GW2A-18C, a `MULT9X9` whose sign inputs aren't
+  registered (`ASIGN_REG=0`, `BSIGN_REG=0` — i.e. a combinational signed
+  multiply, which is what `neuron.v` does once per MAC cycle) computes an
+  **unsigned** product regardless of `ASIGN`/`BSIGN`, because
+  `gowin_pack.py`'s `set_mult9x9_attrvals` only bypasses the sign-input
+  register when it *is* used, never when it isn't, leaving it in-circuit
+  and unclocked. Confirmed by the issue author against real Gowin-tool
+  output and a from-scratch reproducer (patched: pass; unpatched: fail).
+  This matches every symptom here: deterministic, seed-independent
+  (packing-stage, not placement-stage), and wrong for any negative
+  weight/activation pair — i.e. almost all of them — consistent with
+  ~87.5% wrong labels on both weight sets. Confirmed root cause (not
+  "unconfirmed"): matches the issue's exact mechanism and this design's
+  exact MULT9X9 usage (90 = 48+32+10 neuron units, one combinational
+  signed multiply each, one per physical neuron — `neuron.v`).
+  apicula#541 (seed-dependent signed-*compare* miscompute) is a separate,
+  unrelated bug in the same toolchain; ruled out earlier by the seed-1
+  vs. seed-2 test giving identical output.
+- **Change**: patched
+  `oss-cad-suite/lib/python3.11/site-packages/apycula/gowin_pack.py`
+  (`set_mult9x9_attrvals`, ~line 3286) with the fix from apicula#544:
+  when `{r}SIGN_REG` is 0, emit `CINBY_<n>`/`CINNS_<n>` `ENABLE` to bypass
+  the sign register, mirroring what `set_alu54d_attrvals` already does.
+  Toolchain-only change, not tracked in this repo (same category as
+  `tools/build_patched_chipdb.sh`'s nextpnr chipdb patch).
+- **Result**: rebuilt the trained-weight bitstream with the patched
+  `gowin_pack` (same netlist/placement as the failing run, Fmax 94.73 MHz)
+  and reprogrammed the board. `tools/board.py batch --num-images 8` and
+  `stream` (both with `rtl/generated/labels.hex`) now pass **8/8** on real
+  hardware, matching simulation exactly. Timing unchanged and
+  deterministic: 398/68/36 cycles/layer, 504 total (18.67 us at 27 MHz);
+  UART-streamed round trip mean 25.84 ms (wire time alone 19.62 ms). This
+  confirms apicula#544 as the actual cause, not a coincidence — first
+  successful board run of the accelerator with the trained model.
