@@ -63,8 +63,9 @@ python/     training, INT8 quantization, bit-exact reference model, compiler
             (checkpoint -> $readmemh files) — implemented
 rtl/        Verilog (neuron -> layer -> network, UART, sequencer, top level),
             testbenches (rtl/sim/run_tests.sh) and build.sh — implemented;
-            trained weights pass full-chip simulation
-tools/      board.py UART harness — board bring-up pending
+            trained weights pass full-chip simulation and run correctly on
+            the Tang Nano 20K (see toolchain note below)
+tools/      board.py UART harness — verified against real hardware
 docs/       design doc, conventions, build log
 ```
 
@@ -93,8 +94,15 @@ are filled in as each stage is actually built and measured, not in advance.
 
 | Configuration | Latency/inference | Throughput | Notes |
 |---|---|---|---|
-| UART-streamed | _pending_ | _pending_ | RTL not yet built |
-| BRAM-loop | _pending_ | _pending_ | RTL not yet built |
+| UART-streamed | 25.84 ms mean round trip | ~39 img/s | Tang Nano 20K, 27 MHz, 115200 baud; wire time alone 19.62 ms (2026-09-27) |
+| BRAM-loop | 18.67 us (504 cycles) | ~53,600 img/s | Same board/clock, preloaded 8-image batch; deterministic across images (2026-09-27) |
+
+Real hardware requires a toolchain patch not needed for simulation: GW2A's
+`MULT9X9` computes an unsigned product for any combinational (unregistered
+sign input) signed multiply — apicula#544, silent in simulation. Run
+`tools/patch_gowin_pack.sh` once per OSS CAD Suite install before
+`rtl/build.sh prog`/`flash`. See `docs/build_log.md` (2026-09-27) for the
+diagnosis.
 
 ## Python: train + quantize
 

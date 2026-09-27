@@ -28,6 +28,12 @@
 #     (nextpnr#1803): use the patched one from tools/build_patched_chipdb.sh
 # Parameters go in through a generated wrapper module rather than
 # hierarchy -chparam, which also crashes this Yosys build.
+#
+# REQUIRED before programming real hardware (docs/build_log.md, 2026-09-27):
+#   - apycula's gowin_pack computes an UNSIGNED product for any GW2A MULT9X9
+#     with unregistered sign inputs (apicula#544) -- silently wrong on every
+#     negative weight/activation, passes simulation, only wrong on hardware.
+#     Run tools/patch_gowin_pack.sh once per OSS CAD Suite install.
 
 set -euo pipefail
 
