@@ -527,3 +527,21 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
     path (7.00-18.67 us/image) is roughly 3,500-9,300x faster than the
     Uno's 65 ms/image; the CPU/GPU numbers would fill in the middle of
     that range once run.
+
+## 2026-09-28 — PLL ceiling re-confirmed (63/72/81 MHz re-run)
+
+- **Problem**: closing out the ceiling-bracketing task, re-ran the
+  63/72/81 MHz hardware checks from the "PLL ceiling bracketed" entry
+  above as a final confirmation pass before considering that work done.
+- **Cause**: n/a -- reproducibility check, not a bug hunt.
+- **Change**: none. `rtl/build.sh`'s `PLL_IDIV_SEL`/`PLL_FBDIV_SEL`/
+  `PLL_ODIV_SEL` env vars already existed from the prior entry.
+- **Result**: identical outcomes to the prior entry, same divider
+  triples: 63 MHz (`IDIV=2 FBDIV=6 ODIV=16`) PASS 8/8 twice; 81 MHz
+  (`IDIV=2 FBDIV=8 ODIV=8`) FAIL 4/8 twice, same deterministic wrong
+  labels (images 2/5/6/7 all predicted 0); 72 MHz (`IDIV=2 FBDIV=7
+  ODIV=16`) PASS 8/8 twice, identical both runs (labels
+  6,6,1,0,1,6,6,8, 398/68/36 = 504 cycles/image every image, both runs).
+  No change to the 72-81 MHz safe-ceiling conclusion or to `docs/todo.md`
+  (already states this finding accurately). Board left flashed with the
+  72 MHz bitstream, the highest confirmed-safe frequency.
