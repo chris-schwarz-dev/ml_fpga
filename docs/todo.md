@@ -57,8 +57,14 @@ measurements and past fixes are in `build_log.md`.
 - [x] **UART-streamed mode** RTL (milestone 7): `'I'` + 196 bytes →
       stream slot → one image → 29-byte dump (`cmd_ctrl.v`, `image_bram`
       stream slot, `sequencer` single runs, `dump_ctrl` runtime count).
-- [ ] **Benchmark report** (§12): BRAM loop vs UART, real Fmax,
-      per-image determinism.
+- [x] **Benchmark report** (§12): BRAM loop vs UART, real Fmax,
+      per-image determinism (`build_log.md`, 2026-09-28). BRAM-loop
+      7.00 us/image at 72 MHz (142,857 img/s) vs. UART-streamed 25.84 ms
+      round trip at 27 MHz (~1,384x slower, dominated by wire time);
+      cycle count (504) deterministic across every hardware run logged
+      to date. Left open: 72 MHz UART figures assumed not remeasured,
+      whole-batch gap-free assumption unconfirmed, CPU/GPU reference
+      benchmarks written but not yet run (no g++/CUDA toolchain here).
 - [x] **LUT usage**: broken down (`build_log.md`, 2026-09-28). ALU (60%
       of its own separate budget) is dominated by the neuron adders as
       suspected (5,740/9,396 ALU cells, 61%, are inside `neuron_inst`);

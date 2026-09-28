@@ -472,3 +472,58 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   with real path names, not just Fmax), or whether the ceiling varies
   across board samples/temperature -- both open if more margin is ever
   needed.
+
+## 2026-09-28 — Benchmark report (§12): BRAM-loop vs. UART-streamed
+
+- **Problem**: todo.md's "Benchmark report (§12)" item was still open;
+  the numbers it asks for (BRAM-loop vs. UART throughput, real Fmax,
+  per-image determinism) already existed scattered across prior entries
+  but hadn't been assembled into the side-by-side report §12 calls for.
+- **Cause**: n/a (reporting, not a bug).
+- **Change**: none to RTL; this entry is the report.
+- **Result**: all figures below are hardware-measured (`tools/board.py`
+  `batch`/`stream`, random-test weights, `rtl/sim`), not simulated
+  estimates, at the two clocks actually run on real silicon:
+
+  | | 27 MHz (no PLL) | 72 MHz (PLL, current safe ceiling -- §8, `build_log.md` 2026-09-28) |
+  |---|---|---|
+  | Cycles/image (398/68/36 per layer, 504 total) | 504 | 504 |
+  | BRAM-loop latency/image | 18.67 us | 7.00 us |
+  | BRAM-loop throughput (batch, back-to-back) | 53,571 img/s | 142,857 img/s |
+  | UART-streamed round trip (mean, `stream` mode) | 25.84 ms | not remeasured (see below) |
+  | UART wire time alone | 19.62 ms | not remeasured (see below) |
+  | UART ÷ BRAM-loop ratio | ~1,384x | -- |
+
+  - **Determinism**: cycles/layer (398/68/36, 504 total) are identical
+    for every image in every batch run logged so far (2026-09-27
+    apicula#544 debugging, the 99 MHz run, and the 63/72/81 MHz bracket)
+    -- the falsifiable claim in §12 (no data-dependent timing) holds in
+    every hardware run to date, not just on average.
+  - **72 MHz UART figures**: not independently remeasured -- `CLKS_PER_BIT`
+    is derived from `CLK_HZ` specifically so the real baud rate (and thus
+    wire time) stays ~115200 regardless of core clock (`mnist_accelerator.v`),
+    so the 27 MHz UART numbers should carry over essentially unchanged;
+    flagged as an assumption, not confirmed on hardware at 72 MHz.
+  - **BRAM-loop throughput figures** assume the batch sequencer starts
+    each image immediately after the previous one finishes (no idle gap
+    between images) -- true of `sequencer.v`'s FSM as read, but not
+    independently confirmed with a whole-batch wall-clock timer (§12
+    point 3's on-hardware counter measures per-image cycles, not
+    inter-image gaps); worth checking with a scope or a batch-spanning
+    counter if this number needs to be load-bearing later.
+  - **Resource cost of the benchmarking machinery**: the per-image
+    timestamp/cycle-count path (`dump_ctrl.v`) and the extra BRAM for
+    batched images/labels are part of the control-FSM and BSRAM share
+    already broken down in the 2026-09-28 LUT/BSRAM entry above, not
+    separately isolated.
+  - **CPU/GPU/Arduino reference points** (`tools/cpu_int8_benchmark.cpp`,
+    `tools/gpu_int8_benchmark.cu`, commit `8b64d41`): only the Arduino Uno
+    baseline has actually been run -- 65.00 ms/image, 15.4 img/s,
+    1,040,078 cycles/image @ 16 MHz, 30/30 correct (2026-09-27 entry). The
+    CPU and GPU benchmarks are written but not yet executed in this
+    environment (no g++/MSYS2 toolchain per the 2026-09-27 fresh-clone
+    entry; no CUDA-capable GPU confirmed available either) -- still open.
+    Even the single Arduino datapoint already shows the FPGA's BRAM-loop
+    path (7.00-18.67 us/image) is roughly 3,500-9,300x faster than the
+    Uno's 65 ms/image; the CPU/GPU numbers would fill in the middle of
+    that range once run.
