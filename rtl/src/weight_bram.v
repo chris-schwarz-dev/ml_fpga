@@ -6,8 +6,7 @@
 // layer.v can instantiate one sized for its own NUM_INPUTS x NUM_NEURONS.
 //
 // Knows nothing about neurons/waves -- layer.v decides what a word means.
-// Intended use (see docs/rtl_guidelines.private.md): two instances per
-// layer --
+// Intended use: two instances per layer --
 //   weights: WIDTH = WAVE_SIZE*DATA_WIDTH, DEPTH = TOTAL_WAVES*NUM_INPUTS,
 //            address = wave*NUM_INPUTS + input_index
 //   biases:  WIDTH = WAVE_SIZE*ACC_WIDTH,  DEPTH = TOTAL_WAVES,

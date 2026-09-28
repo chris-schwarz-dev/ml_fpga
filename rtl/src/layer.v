@@ -2,11 +2,11 @@
 //
 // generate-instantiates WAVE_SIZE physical neuron.v copies, reused across
 // TOTAL_WAVES waves to cover all NUM_NEURONS logical neurons (wave-based
-// multiplier sharing, per docs/rtl_guidelines.private.md). Applies relu.v
+// multiplier sharing). Applies relu.v
 // per neuron (gated by HAS_ACTIVATION) before latching results into
 // layer_out.
 //
-// Owns two weight_bram.v instances (per docs/rtl_guidelines.private.md):
+// Owns two weight_bram.v instances:
 //   weights: one WAVE_SIZE*DATA_WIDTH word per (wave, input j),
 //            address = wave*NUM_INPUTS + j, DEPTH = TOTAL_WAVES*NUM_INPUTS
 //   biases:  one WAVE_SIZE*ACC_WIDTH word per wave, address = wave

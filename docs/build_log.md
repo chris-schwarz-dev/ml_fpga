@@ -285,3 +285,190 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   16 MHz — the CPU-baseline datapoint at the low end of the FPGA vs. CPU
   vs. GPU comparison (see `tools/cpu_int8_benchmark.cpp`,
   `tools/gpu_int8_benchmark.cu`).
+
+## 2026-09-27 — Fresh clone: patched chipdb missing, and no g++ for its build script
+
+- **Problem**: on a fresh clone of this repo (`build/` is gitignored),
+  `rtl/build.sh` failed immediately with "no
+  `build/chipdb/chipdb-GW2A-18C.bin`", and `tools/build_patched_chipdb.sh`
+  in turn failed at `g++: command not found` — this machine has Visual
+  Studio 2022 (`cl.exe`) but no g++/MSYS2 toolchain. Separately,
+  `tools/patch_gowin_pack.sh` reported `patched gowin_pack.py` (not
+  "already patched") on an OSS CAD Suite install (dated 2026-09-22, i.e.
+  the same install used for the 2026-09-27 hardware run above) where the
+  apicula#544 fix should already have been present.
+- **Cause**: both derived artifacts (the patched chipdb, the patched
+  `gowin_pack.py`) live outside the repo, in the OSS CAD Suite tree /
+  `build/`, so neither survives a fresh checkout or a different machine —
+  this is expected and by design (they're not repo state), just not
+  previously exercised end-to-end from a clean clone. The exact reason
+  the patched `gowin_pack.py` was absent on this particular install is
+  unconfirmed (most likely a separate/re-extracted OSS CAD Suite install
+  than the one the 2026-09-27 hardware run used, despite matching
+  `VERSION`/mtime); not investigated further since re-applying is cheap
+  and idempotent.
+- **Change**: none to `tools/build_patched_chipdb.sh` (still assumes
+  g++). Worked around locally: compiled `bba/main_noboost.cc` with MSVC
+  (`cl /O2 /std:c++17 /EHsc`) instead of g++, then ran the script's
+  remaining steps (`gowin_arch_gen_holdfix.py`, `bbasm.exe -l`) by hand to
+  produce `build/chipdb/chipdb-GW2A-18C.bin`. Re-ran
+  `tools/patch_gowin_pack.sh` to reapply the `gowin_pack.py` patch.
+- **Result**: both artifacts rebuilt; a baseline `rtl/build.sh` (27 MHz, no
+  PLL, seed 1) reproduces the prior numbers exactly: LUT4 15,304/73%, ALU
+  9,388/60%, DFF 5,141/33%, BSRAM 29/63%, MULT9X9 90/93%, Max frequency
+  134.92 MHz (PASS at 27 MHz) — confirming the rebuilt chipdb behaves the
+  same as before. `tools/patch_gowin_pack.sh` is unchanged and still
+  idempotent (single-match check passed); a g++ fallback for
+  `build_patched_chipdb.sh` is not worth adding for a one-off manual
+  compile, but worth revisiting if this needs to run on another
+  g++-less machine again.
+
+## 2026-09-27 — 99 MHz PLL: Fmax verified over 5 seeds
+
+- **Problem**: todo item #2 (PLL / 99 MHz) needed the rPLL-clocked build's
+  Fmax checked across placement seeds before a hardware test, not just
+  the single seed-1 run.
+- **Cause**: n/a (verification task, not a bug).
+- **Change**: none to RTL; ran `USE_PLL=1 FREQ=99 SEED={1..5} rtl/build.sh`
+  (random test weights, 8 images) for each seed.
+- **Result**: all 5 seeds PASS at 99 MHz, same utilization each time
+  (LUT4 15,315/73%): seed 1 134.30 MHz, seed 2 130.86 MHz, seed 3
+  129.80 MHz, seed 4 124.66 MHz, seed 5 116.14 MHz post-route. Worst case
+  (seed 5) still clears the 99 MHz target by 17 MHz. Confirms design.md's
+  §8 guess (~94–100 MHz reachable with just the PLL, no extra pipelining).
+  Next: hardware test at 99 MHz (`USE_PLL=1`, `tools/board.py`).
+
+## 2026-09-28 — LUT usage breakdown (todo item, no RTL change)
+
+- **Problem**: todo.md suspected the repeatedly-quoted "LUT4 73%" figure
+  was inflated by the 90 neurons' 24-bit accumulate/bias adders.
+  Separately, `build/fpga/report.json`'s own `utilization.LUT4.used`
+  (7,609) disagreed with `nextpnr.log`'s printed Device Utilisation table
+  (`LUT4: 15315/20736 73%`) for the same run (99 MHz, seed 5).
+- **Cause**: confirmed by grepping cell names out of `build/fpga/pnr.json`.
+  nextpnr-himbaechel reports `LUT4` (20,736 available) and `ALU` (15,552
+  available) as separate resource categories with separate budgets --
+  ALU is not a subset of the LUT4 count in this report, so adders don't
+  directly inflate the 73% figure. Of the 9,396 used ALU cells, 5,740
+  (61%) are named under `neuron_gen[*].neuron_inst.acc*` -- the `acc`/
+  `acc_b` 24-bit carry chains -- confirming the todo's suspicion for ALU
+  specifically. `report.json`'s JSON `utilization` block vs. its own
+  run's `nextpnr.log` text disagreeing on `LUT4.used` (7,609 vs 15,315)
+  is an nextpnr-himbaechel internal reporting inconsistency between the
+  post-pack console log and the final JSON export; not investigated
+  further (`nextpnr.log`'s figure is used throughout this doc and matches
+  every prior entry). Whether ALU is truly separate silicon from LUT4 on
+  GW2A, or the same fabric reported under two resource-type buckets, is
+  unconfirmed (would need Gowin UG286).
+- **Change**: none (investigation only). Also dropped the
+  `docs/rtl_guidelines.private.md` references in `layer.v`/
+  `weight_bram.v` (gitignored file, dangling pointer for other readers;
+  the surrounding comments already state the content) and deleted the
+  empty `uart_tb.v` stub (not wired into `run_tests.sh`; its stated scope
+  is already covered by `uart_rx_tb.v` test 8 and `uart_tx_tb.v`).
+- **Result**: LUT4 (73%) is not explained by the neuron adders -- it's
+  spread across per-neuron `sat_shift`, layer/network address generation
+  and muxing (including the Fmax-critical inter-layer mux already flagged
+  in design.md §14), and control FSMs (`sequencer`/`cmd_ctrl`/
+  `dump_ctrl`/`argmax`/UART), with no single dominant source found by
+  cell-name inspection alone; a hierarchy-preserving synth
+  (`synth_gowin -noflatten` + per-module `stat`) would be needed to
+  attribute it precisely, not done here. 17/17 testbenches still pass
+  after the comment/file cleanup above.
+
+## 2026-09-28 — 99 MHz PLL: fails on hardware despite STA margin
+
+- **Problem**: hardware test of the 99 MHz build (`USE_PLL=1 FREQ=99
+  SEED=1`, the best of the 5 seeds swept 2026-09-27 -- 134.30 MHz
+  post-route, PASS at 99 MHz with large nominal margin). Flashed via
+  `openFPGALoader` (SRAM load) and tested with `tools/board.py batch`
+  (`rtl/sim` random-test weights, 8 images), twice, no reflash between
+  runs. Run 1: 7/8 labels wrong. Run 2 (same bitstream, no reflash): 8/8
+  wrong, and the wrong labels themselves differed from run 1 for several
+  images (e.g. image 1: label 3 then 0; image 3: correct then 3). Cycle
+  counts per layer (398/68/36, total 504) and UART framing (0xA5 header,
+  correct byte count) were correct and identical every time.
+- **Cause**: not fully confirmed, but a real silicon timing violation
+  (setup and/or hold) on some datapath path at 99 MHz is strongly
+  implicated over a fixed logic bug, and specifically NOT a repeat of the
+  apicula#544 MULT9X9 bug (2026-09-27): that bug gave a fixed,
+  deterministic wrong-label pattern from a real unsigned-multiply defect;
+  this one changes between runs of the identical, unmodified bitstream,
+  which a fixed logic bug cannot do. Ruled out by a same-session control:
+  the default 27 MHz (`USE_PLL=0`) build, built and flashed immediately
+  after on the same board/cable/USB driver/COM port, passed 8/8 twice.
+  That rules out the board, cable, the day's Zadig WinUSB driver change
+  (needed for `openFPGALoader` JTAG after reconnecting the board -- the
+  FTDI channel A interface had reverted to the stock serial driver), and
+  a gowin_pack regression (patch marker for apicula#544 confirmed still
+  present in the installed apycula via `grep -c apicula#544
+  gowin_pack.py` = 1). Correct UART framing at 99 MHz also argues against
+  a wrong `CLK_HZ`/baud derivation, since a real mismatch there tends to
+  corrupt framing, not just data values. Leading hypothesis: nextpnr-
+  himbaechel's STA (via the reverse-engineered apicula GW2A timing
+  database) reports an Fmax that doesn't hold on real silicon at this
+  frequency -- i.e. the 116-134 MHz margin from the 2026-09-27 seed sweep
+  is not trustworthy near 99 MHz on this device/toolchain. rPLL
+  configuration itself (`IDIV_SEL=2, FBDIV_SEL=10, ODIV_SEL=8` ->
+  27*11/3=99 MHz, PFD 9 MHz, VCO 792 MHz) still looks correct against the
+  formula in `clk_reset_gen.v`'s header and Gowin's PFD/VCO ranges, but
+  was not independently re-derived from UG286 in this session.
+- **Change**: none to RTL. Built/flashed/tested only (see Problem).
+- **Result**: 99 MHz is NOT usable as currently built -- todo.md's
+  "PLL / higher clock" item reverted from "verified, ready for hardware"
+  to open/blocked, with this finding attached. 27 MHz remains the
+  validated, working clock for v1. Next steps if this is revisited:
+  bracket the real safe ceiling with intermediate `--freq` targets (e.g.
+  50/60/70 MHz) on hardware, add explicit I/O delay / clock uncertainty
+  constraints for nextpnr if that flag exists for himbaechel, or treat
+  27 MHz as the v1 ceiling and only chase this again if a v2 milestone
+  needs the headroom.
+
+## 2026-09-28 — PLL ceiling bracketed: safe between 72 and 81 MHz
+
+- **Problem**: following up on the 99 MHz failure above, found the real
+  hardware-safe ceiling by testing intermediate real PLL frequencies.
+  `--freq` alone can't do this -- it only sets nextpnr's STA target, not
+  the rPLL's actual output -- so `rtl/build.sh` gained three new env vars,
+  `PLL_IDIV_SEL`/`PLL_FBDIV_SEL`/`PLL_ODIV_SEL` (default 2/10/8, i.e.
+  unchanged 99 MHz behavior), passed through to `mnist_accelerator`'s
+  existing parameters of the same name (`CLK_HZ` and everything derived
+  from it, e.g. UART `CLKS_PER_BIT`, already correctly track these -- see
+  `rtl/src/mnist_accelerator.v`). Built, flashed (SRAM, `prog`) and ran
+  `tools/board.py batch` twice per frequency (8 images, `rtl/sim` random
+  test weights), same board/cable/COM4 throughout:
+  - 63 MHz (`IDIV=2 FBDIV=6 ODIV=16`, PFD 9 MHz, VCO 1008 MHz): PASS 8/8,
+    twice, identical.
+  - 72 MHz (`IDIV=2 FBDIV=7 ODIV=16`, PFD 9 MHz, VCO 1152 MHz): PASS 8/8,
+    twice, identical.
+  - 81 MHz (`IDIV=2 FBDIV=8 ODIV=8`, PFD 9 MHz, VCO 648 MHz): FAIL, 4/8
+    mismatches, **identical mismatches on both runs** (images 2/5/6/7 all
+    predicted label 0 instead of the correct 1/6/6/8) -- a fixed,
+    reproducible wrong answer, unlike 99 MHz's run-to-run-varying failure
+    above.
+  - 99 MHz: already known to FAIL non-reproducibly (see previous entry).
+  All four builds reported comfortable nextpnr STA margin (Fmax
+  134-142 MHz, PASS in every case) -- confirming again that this
+  toolchain's STA is not predictive of the real ceiling anywhere in this
+  range, not just at 99 MHz.
+- **Cause**: real silicon timing violation, ceiling confirmed between
+  72 MHz (safe) and 81 MHz (unsafe) on this board sample. The failure
+  signature changing from deterministic-wrong at 81 MHz to
+  non-reproducible at 99 MHz is consistent with a single critical path
+  going metastable-but-usually-resolving-the-same-way just past the real
+  ceiling, versus broader/worse violations (more paths, or genuinely
+  random metastable resolution) further past it -- not independently
+  confirmed against a timing report, but a reasonable read of the
+  evidence.
+- **Change**: `rtl/build.sh` -- added `PLL_IDIV_SEL`/`PLL_FBDIV_SEL`/
+  `PLL_ODIV_SEL` env vars (default 2/10/8, unchanged), passed through to
+  `top_wrap.v`'s `mnist_accelerator` instantiation.
+- **Result**: real safe ceiling on this board sample is in the
+  72-81 MHz range (72 MHz confirmed good, 81 MHz confirmed bad); STA
+  margin at any of these frequencies is not a useful signal. Board left
+  flashed with the 72 MHz bitstream (`IDIV=2 FBDIV=7 ODIV=16`), the
+  highest frequency confirmed safe. `docs/todo.md` updated accordingly.
+  Not investigated: the exact failing path (would need a timing report
+  with real path names, not just Fmax), or whether the ceiling varies
+  across board samples/temperature -- both open if more margin is ever
+  needed.

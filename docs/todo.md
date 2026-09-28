@@ -39,28 +39,51 @@ measurements and past fixes are in `build_log.md`.
 
 ## Later
 
-- [ ] **PLL / higher clock** (after the first working 27 MHz bitstream):
-      RTL done (`USE_PLL=1` on `mnist_accelerator`, default 99 MHz; reset
-      held until lock; `CLKS_PER_BIT`/`DEBOUNCE_CYCLES` derived from
-      `CLK_HZ`). Left: check the rPLL formula against Gowin UG286, worst
-      Fmax over several seeds at `--freq 99`, then on hardware (UART works
-      = clock right). Ceilings: `design.md` §8.
+- [x] **PLL / higher clock**: RTL done (`USE_PLL=1` on `mnist_accelerator`,
+      `PLL_IDIV_SEL`/`PLL_FBDIV_SEL`/`PLL_ODIV_SEL` parameters, also now
+      exposed as `rtl/build.sh` env vars of the same names; reset held
+      until lock; `CLKS_PER_BIT`/`DEBOUNCE_CYCLES` derived from `CLK_HZ`).
+      nextpnr STA passes with large margin (116-142 MHz) at every
+      frequency tried, but is **not predictive of the real ceiling**
+      (`build_log.md` 2026-09-27/28): 99 MHz fails non-reproducibly, 81
+      MHz fails deterministically (same wrong labels every run), 72 and
+      63 MHz both pass 8/8 twice. **Real safe ceiling on this board
+      sample: between 72 MHz (confirmed safe) and 81 MHz (confirmed
+      unsafe).** Board currently flashed with the 72 MHz bitstream
+      (`PLL_IDIV_SEL=2 PLL_FBDIV_SEL=7 PLL_ODIV_SEL=16`). Ceilings:
+      `design.md` §8. Left open if more margin is ever needed: narrow the
+      72-81 MHz bracket further, get a real timing report for the failing
+      path, or check ceiling variance across temperature/board samples.
 - [x] **UART-streamed mode** RTL (milestone 7): `'I'` + 196 bytes →
       stream slot → one image → 29-byte dump (`cmd_ctrl.v`, `image_bram`
       stream slot, `sequencer` single runs, `dump_ctrl` runtime count).
 - [ ] **Benchmark report** (§12): BRAM loop vs UART, real Fmax,
       per-image determinism.
-- [ ] **LUT usage**: 73% is more than expected; break it down (suspect: the
-      90 neurons' 24-bit accumulate/bias adders).
+- [x] **LUT usage**: broken down (`build_log.md`, 2026-09-28). ALU (60%
+      of its own separate budget) is dominated by the neuron adders as
+      suspected (5,740/9,396 ALU cells, 61%, are inside `neuron_inst`);
+      the 73% LUT4 figure is a distinct resource category from ALU on
+      this device and isn't explained by them -- it's spread across
+      per-neuron `sat_shift`, layer/network addressing and muxing
+      (including the Fmax-critical inter-layer mux, design.md §14), and
+      control FSMs, with no single dominant source.
 - [ ] **Pipelining** (only if needed, §8): split the layer input mux,
       registered BSRAM output, multiplier internal registers.
 
 ## Housekeeping
 
-- [ ] README "Status" says RTL not started; `rtl/README.md` is stale.
-- [ ] `neuron.v` header describes ports that don't exist (`x_flat`,
-      per-layer ACC widths); `layer.v`/`weight_bram.v` point to the
-      gitignored `docs/rtl_guidelines.private.md`.
-- [ ] `neuron.v` doesn't saturate on accumulate (design doc §6); 24 bits
-      suffice for current sizes, but the compiler should clamp biases.
-- [ ] `uart_tb.v` is an empty stub (`uart_rx_tb` covers loopback).
+- [x] README "Status" says RTL not started; `rtl/README.md` is stale.
+      (Already fixed, commit `756230a`; this item was itself stale.)
+- [x] `neuron.v` header describes ports that don't exist (`x_flat`,
+      per-layer ACC widths). (Already fixed, commit `80a498e`.)
+      `layer.v`/`weight_bram.v` pointed to the gitignored
+      `docs/rtl_guidelines.private.md` -- dropped those references
+      (2026-09-28), the surrounding comments already carry the content.
+- [x] `neuron.v` doesn't saturate on accumulate (design doc §6): 24 bits
+      suffice for current sizes, and the compiler already clamps biases
+      and asserts the bound (`quantize.py`'s bias clamp,
+      `compile.py`'s `assert ... "bias too large"`) -- no RTL-side
+      saturation needed.
+- [x] `uart_tb.v` was an empty stub duplicating `uart_rx_tb`'s loopback
+      test and `uart_tx_tb`'s framing checks, and wasn't wired into
+      `run_tests.sh`; deleted (2026-09-28) instead of filling it in.
