@@ -294,5 +294,84 @@ simulation on):
 any time): UART weight-reload (§10) — separate risk/reward profile,
 touches none of the modules above.
 
+### M1 design: neuron-pool consolidation
+
+Read against the current RTL (`sequencer.v`, `network.v`, `layer.v`,
+`neuron.v`) to ground the split below in what actually exists today, not
+a clean-sheet redesign.
+
+**What stays exactly as-is.** Per-layer address generation is cheap
+(counters/adders, no multipliers) and already lives in three independent
+copies — `layer.v`'s `in_idx`/`wave_counter`/`w_base`/`start_n` — one per
+`layer` instance in `network.v`. M1 keeps all three, unchanged, including
+each layer's own `weight_bram`/`bias_bram` pair at its current shape
+(196×2, 64×1, 32×1 words, `WIDTH = WAVE_SIZE_i*DATA_WIDTH`). No change to
+the compiler's `.hex` export format, no widening of layer 2/3's memories
+to 48 lanes. `network.v`'s per-layer `x_addr`/`x_in` wiring (the
+`x_addr2 → l1_out` mux `sequencer` §14 already names as the Fmax-critical
+path) is also untouched by M1 — that's M2/M3 territory, not this
+milestone.
+
+**What gets consolidated.** The three `generate`-loop neuron arrays
+inside each `layer` instance (48 + 32 + 10 = 90 MULT9X9) are replaced by
+one shared `neuron_pool` of 48 neuron+relu lanes. Only one of the three
+per-layer controllers drives the pool at a time, selected by
+`sequencer`'s existing `layer` register — today that register is
+internal only (`sequencer.v:35`); M1's one-line sequencer change is to
+expose it as a new output, `active_layer[1:0]`.
+
+**The one real interface change: `neuron.v`'s `NUM_INPUTS`.**
+`neuron.v` currently takes `NUM_INPUTS` as an elaboration-time parameter
+and uses it only as a comparison constant (`neuron.v:54`,
+`counter_n == NUM_INPUTS`). With a shared pool serially running layers
+of 196/64/32 inputs, that can no longer be fixed at elaboration; it
+becomes a runtime input port `num_inputs` (still `$clog2(196+1)`-wide,
+sized for the worst case), fed from a 3-entry constant table indexed by
+`active_layer`. This is a small, contained change — one comparison
+operand — but it touches `neuron_tb.v` too, since the testbench
+currently instantiates `neuron` with `NUM_INPUTS` as a parameter.
+
+**Second knock-on: the partial-final-wave guard.** `layer.v`'s output
+latch has a matching elaboration-time guard, `(w*WAVE_SIZE+k) <
+NUM_NEURONS` (`layer.v:246`), that prevents unused physical slots in a
+partial final wave from being latched anywhere. With one shared pool
+serving three different `NUM_NEURONS` (64/32/10), this also becomes a
+runtime comparison against a same-shaped 3-entry table. Cheap (one small
+comparator per lane), but it's a second place the parameter-to-port
+conversion has to land, not just `neuron.v`.
+
+**Module split.**
+
+- `neuron.v` — `NUM_INPUTS` parameter → `num_inputs` runtime port, as
+  above.
+- `layer_ctrl.v` (new, factored out of today's `layer.v`) — keeps the
+  addressing FSM and the two `weight_bram`/`bias_bram` instances exactly
+  as `layer.v` has them now, but no longer instantiates neurons itself.
+  Instead it drives its `w_word`/`b_word`/`x_in`/`start_n` outputs into
+  the shared mux, and its own `layer_out` register is written from the
+  pool's demuxed `stage_out`. Three instances, one per layer, same as
+  today's three `layer` instances.
+- `neuron_pool.v` (new) — the single 48-lane neuron+relu array, plus the
+  mux (`active_layer`-selected `x_in`/`w_word`/`b_word`/`start_n`/
+  `num_inputs`, zero-extended from whichever layer's narrower bus is
+  active) and demux (`stage_out` → the active `layer_ctrl`'s
+  `layer_out`, gated by that layer's own `wave_counter`/`NUM_NEURONS`
+  table entry, per the guard above) that used to be `layer.v`'s
+  `generate` block.
+- `network.v` — instantiates 3× `layer_ctrl` + 1× `neuron_pool` instead
+  of 3× `layer`; gains the `active_layer` input.
+- `sequencer.v` — exposes `layer` as `active_layer` output. One line.
+
+**Explicit risk to hardware-verify, not just simulate.** M1 makes the
+same physical MULT9X9 hard macros carry different layers' weight/input
+operands within a single image, at runtime — this is exactly the shape
+of bug apicula#544 already hit once (unregistered sign inputs → unsigned
+product, silent in simulation, wrong only on real hardware, `todo.md`
+2026-09-27). `neuron.v`'s core MAC cell (`acc + x_in*w_in`, still
+combinational per-cycle) is unchanged by M1, so `tools/patch_gowin_pack.sh`
+still applies unmodified — but the milestone table's "correctness"
+column for M1 means an 8/8 hardware run, not just the testbench suite,
+given that history.
+
 No RTL changes made yet for any of the above; M1 is the next concrete
 step whenever this resumes.
