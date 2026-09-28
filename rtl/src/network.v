@@ -18,6 +18,7 @@ module network #(
 (
     input wire clk,
     input wire rst,
+    input wire [1:0] active_layer,
     input wire [2:0] l_start,
     input wire [DATA_WIDTH-1:0] x_in1,
     output wire [$clog2(196+1)-1:0] x_addr1,
@@ -37,12 +38,29 @@ module network #(
     assign stage_data1 = l1_out[0 +: DATA_WIDTH];
     assign stage_data2 = l2_out[0 +: DATA_WIDTH];
 
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_NEURONS(64), .WAVE_SIZE(48), .HAS_ACTIVATION(1), .SHIFT_AMOUNT(SHIFT1), .WEIGHT_FILE(WEIGHT_FILE1), .BIAS_FILE(BIAS_FILE1)) 
-        u_l1  (.clk(clk), .rst(rst), .start_layer(l_start[0]), .x_in(x_in1), .x_addr(x_addr1), .layer_done(l_done[0]), .layer_out(l1_out));
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(64), .NUM_NEURONS(32), .WAVE_SIZE(32), .HAS_ACTIVATION(1), .SHIFT_AMOUNT(SHIFT2), .WEIGHT_FILE(WEIGHT_FILE2), .BIAS_FILE(BIAS_FILE2))  
-        u_l2  (.clk(clk), .rst(rst), .start_layer(l_start[1]), .x_in(x_in2), .x_addr(x_addr2), .layer_done(l_done[1]), .layer_out(l2_out));
-    layer #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(32), .NUM_NEURONS(10), .WAVE_SIZE(10), .HAS_ACTIVATION(0), .SHIFT_AMOUNT(SHIFT3), .WEIGHT_FILE(WEIGHT_FILE3), .BIAS_FILE(BIAS_FILE3)) 
-        u_l3  (.clk(clk), .rst(rst), .start_layer(l_start[2]), .x_in(x_in3), .x_addr(x_addr3), .layer_done(l_done[2]), .layer_out(l3_out));
+    wire [2:0] start_n;
+    wire [48*DATA_WIDTH-1:0] pool_out;
+    wire pool_done;
+    wire [48*DATA_WIDTH-1:0] w_word1;
+    wire [32*DATA_WIDTH-1:0] w_word2;
+    wire [10*DATA_WIDTH-1:0] w_word3;
+    wire [48*24-1:0] b_word1;
+    wire [32*24-1:0] b_word2;
+    wire [10*24-1:0] b_word3;
+
+    layer_ctrl #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(196), .NUM_NEURONS(64), .WAVE_SIZE(48), .POOL_LANES(48), .WEIGHT_FILE(WEIGHT_FILE1), .BIAS_FILE(BIAS_FILE1))
+        u_l1  (.clk(clk), .rst(rst), .start_layer(l_start[0]), .active(active_layer == 0), .x_addr(x_addr1), .pool_done(pool_done), .pool_out(pool_out), .w_word(w_word1), .b_word(b_word1), .start_n(start_n[0]), .layer_done(l_done[0]), .layer_out(l1_out));
+    layer_ctrl #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(64), .NUM_NEURONS(32), .WAVE_SIZE(32), .POOL_LANES(48), .WEIGHT_FILE(WEIGHT_FILE2), .BIAS_FILE(BIAS_FILE2))
+        u_l2  (.clk(clk), .rst(rst), .start_layer(l_start[1]), .active(active_layer == 1), .x_addr(x_addr2), .pool_done(pool_done), .pool_out(pool_out), .w_word(w_word2), .b_word(b_word2), .start_n(start_n[1]), .layer_done(l_done[1]), .layer_out(l2_out));
+    layer_ctrl #(.DATA_WIDTH(DATA_WIDTH), .NUM_INPUTS(32), .NUM_NEURONS(10), .WAVE_SIZE(10), .POOL_LANES(48), .WEIGHT_FILE(WEIGHT_FILE3), .BIAS_FILE(BIAS_FILE3))
+        u_l3  (.clk(clk), .rst(rst), .start_layer(l_start[2]), .active(active_layer == 2), .x_addr(x_addr3), .pool_done(pool_done), .pool_out(pool_out), .w_word(w_word3), .b_word(b_word3), .start_n(start_n[2]), .layer_done(l_done[2]), .layer_out(l3_out));
+
+    neuron_pool #(.DATA_WIDTH(DATA_WIDTH), .LANES(48), .SHIFT1(SHIFT1), .SHIFT2(SHIFT2), .SHIFT3(SHIFT3)) u_pool (
+        .clk(clk), .rst(rst), .active_layer(active_layer), .start_n(start_n),
+        .x_in1(x_in1), .x_in2(x_in2), .x_in3(x_in3),
+        .w_word1(w_word1), .w_word2(w_word2), .w_word3(w_word3),
+        .b_word1(b_word1), .b_word2(b_word2), .b_word3(b_word3),
+        .wave_done(pool_done), .stage_out(pool_out));
 
     always @(posedge clk) begin
 

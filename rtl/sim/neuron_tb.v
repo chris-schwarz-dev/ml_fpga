@@ -26,12 +26,15 @@ module neuron_tb#(
     reg rst;
     reg start;
 
-    wire  [DATA_WIDTH-1:0] out;
+    wire signed [ACC_WIDTH-1:0] acc_out;
+    wire [DATA_WIDTH-1:0] out;
     wire done;
 
     integer N;
 
-    neuron #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .SHIFT_AMOUNT(SHIFT_AMOUNT), .NUM_INPUTS(NUM_INPUTS)) neurons_a (.x_in(x_in), .w_in(w_in), .b_in(b_in), .out(out), .clk(clk), .rst(rst), .start(start), .done(done));
+    // requantize outside the neuron (neuron_pool.v does the same per layer)
+    sat_shift #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .SHIFT_AMOUNT(SHIFT_AMOUNT)) sh (.in(acc_out), .out(out));
+    neuron #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .MAX_INPUTS(NUM_INPUTS)) neurons_a (.x_in(x_in), .w_in(w_in), .b_in(b_in), .num_inputs(NUM_INPUTS[$clog2(NUM_INPUTS+1)-1:0]), .acc_out(acc_out), .clk(clk), .rst(rst), .start(start), .done(done));
     integer i;
     initial begin 
         test_x_in[0] = 10; test_w_in[0] =  2;

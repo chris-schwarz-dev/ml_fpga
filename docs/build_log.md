@@ -545,3 +545,33 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   No change to the 72-81 MHz safe-ceiling conclusion or to `docs/todo.md`
   (already states this finding accurately). Board left flashed with the
   72 MHz bitstream, the highest confirmed-safe frequency.
+
+## 2026-09-28 — v2 M1: neuron-pool consolidation (simulation + P&R only)
+
+- **Problem**: design.md §14 M1 — 3 dedicated neuron pools (48/32/10 =
+  90 MULT9X9) though `sequencer` runs one layer at a time.
+- **Cause**: n/a (planned refactor). Two things the §14 M1 design missed:
+  (1) the requantize shift (`SHIFT1..3`, 9/8/9 for the trained model) is an
+  elaboration-time parameter of the per-neuron `sat_shift`, so it also had
+  to become per-layer selectable -- done as 3 fixed `sat_shift` per lane
+  muxed by `active_layer` (a runtime shift would be a barrel shifter per
+  lane), which moves `sat_shift` out of `neuron.v`; (2) the partial-final-
+  wave guard stayed an elaboration-time `if` inside each `layer_ctrl`
+  (each controller knows its own NUM_NEURONS), so no runtime comparator or
+  demux table was needed in the pool.
+- **Change**: `neuron.v` (`NUM_INPUTS` -> runtime `num_inputs` port,
+  `MAX_INPUTS` param; output is raw `acc_out`, no sat_shift), new
+  `neuron_pool.v` (48 lanes + input/weight/bias/start mux, 3 sat_shifts,
+  ReLU on layers 1/2), `layer.v` -> `layer_ctrl.v` (no neurons; wave-end
+  action gated by `active`, done-edge tracker still follows the pool),
+  `network.v` (3x `layer_ctrl` + 1 pool, `active_layer` input),
+  `sequencer.v` (exposes `active_layer`), `mnist_accelerator.v`,
+  `build.sh`, `run_tests.sh`, `neuron_tb`/`layer_tb`/`network_tb`.
+- **Result**: 17/17 testbenches pass, `network_tb`'s per-layer latency
+  formula unchanged (cycles/image not changed by construction). Same
+  build (27 MHz, seed 1, random test weights), HEAD vs. M1, nextpnr:
+  LUT4 15,304 (73%) -> 9,928 (47%); ALU 9,388 (60%) -> 5,268 (33%);
+  DFF 5,141 -> 3,401; BSRAM 29 -> 29; MULT9X9 90 (93%) -> 48 (50%);
+  Fmax 134.92 -> 137.23 MHz (single seed, not a median). **Not yet done**:
+  8/8 hardware run (required for M1, apicula#544 history) and
+  multi-seed Fmax.

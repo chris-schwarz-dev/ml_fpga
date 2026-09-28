@@ -31,7 +31,7 @@
 // checked to produce at least 4 different labels.
 //
 // Run from rtl/sim (the .hex paths are relative to it):
-//   iverilog -g2012 -Wall -o network_tb.vvp network_tb.v ../src/network.v ../src/layer.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/weight_bram.v ../src/argmax.v
+//   iverilog -g2012 -Wall -o network_tb.vvp network_tb.v ../src/network.v ../src/layer_ctrl.v ../src/neuron_pool.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/weight_bram.v ../src/argmax.v
 //   vvp network_tb.vvp
 
 `default_nettype none
@@ -43,6 +43,7 @@ module network_tb;
     reg clk = 0;
     reg rst;
     reg [2:0] l_start;
+    reg [1:0] active_layer;
     reg [7:0] x_in1;
     wire [$clog2(197)-1:0] x_addr1;
     wire [2:0] l_done;
@@ -58,7 +59,7 @@ module network_tb;
         .WEIGHT_FILE2("network_tb_w2.hex"), .BIAS_FILE2("network_tb_b2.hex"),
         .WEIGHT_FILE3("network_tb_w3.hex"), .BIAS_FILE3("network_tb_b3.hex")
     ) dut (
-        .clk(clk), .rst(rst), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
+        .clk(clk), .rst(rst), .active_layer(active_layer), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
         .l_done(l_done), .label(label), .stage_data1(stage_data1), .stage_data2(stage_data2)
     );
 
@@ -230,6 +231,7 @@ module network_tb;
     task run_layer(input integer i);
         integer n;
         begin
+            active_layer <= i;      // sequencer's `layer` register, ahead of l_start
             @(posedge clk);
             l_start <= (3'd1 << i);
             @(posedge clk);
@@ -304,6 +306,7 @@ module network_tb;
         mon_en = 0;
         rst = 1;
         l_start = 0;
+        active_layer = 0;
         x_in1 = 0;
         for (ii = 0; ii < 10; ii = ii + 1) seen_label[ii] = 0;
         // per wave NUM_INPUTS+2 edges (start_n edge, accumulate, done detect),
@@ -355,6 +358,7 @@ module network_tb;
         cur = 3;
         compute_golden(3);
         run_layer(0);
+        active_layer <= 1;
         @(posedge clk);
         l_start <= 3'b010;
         @(posedge clk);
