@@ -27,7 +27,8 @@ module sequencer #(
     output reg clear,
     output reg run_done,
     output wire busy,
-    output reg in_flight
+    output reg in_flight,
+    output wire [$clog2(NUM_LAYERS)-1:0] active_layer
 );
 
     localparam IDLE = 3'd0, CLEAR = 3'd1, START = 3'd2, WAIT = 3'd3, FINISH = 3'd4;
@@ -38,6 +39,7 @@ module sequencer #(
     reg single_r;
 
     assign busy = (state!= IDLE);
+    assign active_layer = layer;
 
     always @(posedge clk) begin
         if (rst==1) begin

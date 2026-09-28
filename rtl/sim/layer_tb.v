@@ -1,6 +1,6 @@
 // layer_tb.v
 //
-// Testbench for layer.v with its internal weight/bias BRAMs. Every neuron
+// Testbench for layer_ctrl.v + neuron_pool.v (through layer_dut below) with its internal weight/bias BRAMs. Every neuron
 // has its own weights and bias (layer_tb_weights.hex / layer_tb_biases.hex,
 // mirrored in the w[]/b[] arrays below for the expected-value model), so
 // a weight fed to the wrong neuron slot or one cycle early/late gives a
@@ -31,8 +31,50 @@
 //
 // $readmemh resolves the .hex paths relative to where vvp is run, so run
 // from rtl/sim:
-//   iverilog -o layer_tb.vvp layer_tb.v ../src/layer.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/weight_bram.v
+//   iverilog -o layer_tb.vvp layer_tb.v ../src/layer_ctrl.v ../src/neuron_pool.v ../src/neuron.v ../src/sat_shift.v ../src/relu.v ../src/weight_bram.v
 //   vvp layer_tb.vvp
+
+// One layer_ctrl driving a neuron_pool sized for it. The pool applies ReLU
+// to layers 1/2 and not to layer 3, so HAS_ACTIVATION picks the slot:
+// 1 -> slot 1 (active_layer 0, ReLU), 0 -> slot 3 (active_layer 2, linear).
+// The other two slots are tied off (never selected).
+module layer_dut #(
+    parameter DATA_WIDTH = 8, parameter ACC_WIDTH = 24, parameter SHIFT_AMOUNT = 12,
+    parameter NUM_INPUTS = 196, parameter NUM_NEURONS = 64, parameter HAS_ACTIVATION = 1,
+    parameter WAVE_SIZE = 48, parameter WEIGHT_FILE = "", parameter BIAS_FILE = ""
+) (
+    input wire rst, input wire start_layer, input wire clk,
+    input wire [DATA_WIDTH-1:0] x_in,
+    output wire [$clog2(NUM_INPUTS+1)-1:0] x_addr,
+    output wire layer_done,
+    output wire [NUM_NEURONS*DATA_WIDTH-1:0] layer_out
+);
+    localparam [1:0] SLOT = (HAS_ACTIVATION == 1) ? 2'd0 : 2'd2;
+    wire pool_done, start_n;
+    wire [WAVE_SIZE*DATA_WIDTH-1:0] pool_out, w_word;
+    wire [WAVE_SIZE*ACC_WIDTH-1:0] b_word;
+    wire [WAVE_SIZE*DATA_WIDTH-1:0] zw = 0;
+    wire [WAVE_SIZE*ACC_WIDTH-1:0] zb = 0;
+
+    layer_ctrl #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .NUM_INPUTS(NUM_INPUTS),
+                 .NUM_NEURONS(NUM_NEURONS), .WAVE_SIZE(WAVE_SIZE), .POOL_LANES(WAVE_SIZE),
+                 .WEIGHT_FILE(WEIGHT_FILE), .BIAS_FILE(BIAS_FILE)) ctrl (
+        .rst(rst), .start_layer(start_layer), .clk(clk), .active(1'b1),
+        .x_addr(x_addr), .pool_done(pool_done), .pool_out(pool_out),
+        .w_word(w_word), .b_word(b_word), .start_n(start_n),
+        .layer_done(layer_done), .layer_out(layer_out));
+
+    neuron_pool #(.DATA_WIDTH(DATA_WIDTH), .ACC_WIDTH(ACC_WIDTH), .LANES(WAVE_SIZE),
+                  .LANES1(WAVE_SIZE), .LANES2(WAVE_SIZE), .LANES3(WAVE_SIZE),
+                  .NUM_INPUTS1(NUM_INPUTS), .NUM_INPUTS2(NUM_INPUTS), .NUM_INPUTS3(NUM_INPUTS),
+                  .SHIFT1(SHIFT_AMOUNT), .SHIFT2(SHIFT_AMOUNT), .SHIFT3(SHIFT_AMOUNT)) pool (
+        .clk(clk), .rst(rst), .active_layer(SLOT),
+        .start_n(SLOT == 0 ? {2'b00, start_n} : {start_n, 2'b00}),
+        .x_in1(x_in), .x_in2(x_in), .x_in3(x_in),
+        .w_word1(SLOT == 0 ? w_word : zw), .w_word2(zw), .w_word3(SLOT == 2 ? w_word : zw),
+        .b_word1(SLOT == 0 ? b_word : zb), .b_word2(zb), .b_word3(SLOT == 2 ? b_word : zb),
+        .wave_done(pool_done), .stage_out(pool_out));
+endmodule
 
 module layer_tb;
 
@@ -63,7 +105,7 @@ module layer_tb;
     integer n;
     integer fail_count;
 
-    layer #(
+    layer_dut #(
         .DATA_WIDTH(DATA_WIDTH),
         .ACC_WIDTH(ACC_WIDTH),
         .SHIFT_AMOUNT(SHIFT_AMOUNT),
@@ -83,7 +125,7 @@ module layer_tb;
         .layer_out(lin_out)
     );
 
-    layer #(
+    layer_dut #(
         .DATA_WIDTH(DATA_WIDTH),
         .ACC_WIDTH(ACC_WIDTH),
         .SHIFT_AMOUNT(SHIFT_AMOUNT),
@@ -114,7 +156,7 @@ module layer_tb;
     // regresses and the design never asserts layer_done
     initial begin
         #400;
-        $display("FAIL: timed out waiting for layer_done (wave_counter=%0d)", layer_lin.wave_counter);
+        $display("FAIL: timed out waiting for layer_done (wave_counter=%0d)", layer_lin.ctrl.wave_counter);
         $finish;
     end
 
@@ -158,9 +200,9 @@ module layer_tb;
     // advance, no address movement, no done
     reg idle_chk = 0;
     always @(negedge clk) begin
-        if (idle_chk && (layer_done !== 0 || x_addr !== 0 || layer_lin.wave_counter !== 0)) begin
+        if (idle_chk && (layer_done !== 0 || x_addr !== 0 || layer_lin.ctrl.wave_counter !== 0)) begin
             $display("FAIL: layer not idle after reset (done=%b x_addr=%0d wave=%0d)",
-                     layer_done, x_addr, layer_lin.wave_counter);
+                     layer_done, x_addr, layer_lin.ctrl.wave_counter);
             fail_count = fail_count + 1;
         end
     end
