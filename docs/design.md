@@ -246,3 +246,53 @@ This is the project's central verification story: rather than only claiming the 
   hard IP rather than being LUT-built.
 - Exact input dimensionality for v1 (full 784-pixel MNIST vs. a downsampled/simplified input) — still open, depends on what fits once neuron fan-in cost is measured against the LUT/multiplier budget above.
 - How many test images actually fit in the BRAM-preloaded batch (§4 addendum, §12) — still open, depends on real weight-BRAM usage once the network is sized, against the 828 Kbit total above.
+
+## 14. v2: throughput/latency architecture (planning, 2026-09-27)
+
+v1 status at this point: hardware-validated at 27 MHz (8/8, `build_log.md`
+2026-09-27), 99 MHz PLL path Fmax-verified across 5 seeds (116–134 MHz,
+all PASS) but not yet hardware-tested. Remaining v1 todo items (99 MHz
+hardware test, §12 benchmark formalization, apicula upstream PR) are
+independent of the v2 work below and can proceed in parallel.
+
+**Current bottleneck data (measured/read against the RTL as of this date,
+not estimates):**
+
+- Per-image latency is 488 cycles = 392 (layer 1) + 64 (layer 2) + 32
+  (layer 3), i.e. `NUM_INPUTS × TOTAL_WAVES` per layer. **Layer 1 is ~80%
+  of total latency** — driven by both the most inputs (196) and needing 2
+  waves (64 neurons over `WAVE_SIZE=48`).
+- MULT9X9 usage (90/96, 93%) is exactly three *disjoint, dedicated*
+  per-layer pools sized 48/32/10 (`network.v`'s three separate `layer`
+  instances) — even though `sequencer.v` only ever runs one layer at a
+  time, so at most 48 of those 90 are ever active simultaneously. The
+  other ~42 sit idle whichever layer isn't currently running.
+- Fmax-limiting critical path (confirmed still present in current RTL):
+  `layer.v`'s `in_idx → in_idx+1 → x_addr` into `network.v`'s `x_addr2`,
+  through a 64-wide mux over `l1_out`, registered into `x_in2`
+  (`network.v:34,49`) — inter-layer address/mux logic, not `neuron.v`'s
+  24-bit adders (the original LUT-usage suspicion was aimed at the wrong
+  module).
+- No cross-image overlap exists: `sequencer.v`'s FSM
+  (`IDLE→CLEAR→START→WAIT→FINISH`) runs every layer of image N to
+  completion before image N+1's layer 0 starts.
+
+**Milestone order** (each isolated, its own commit, re-run full 17-testbench
+suite + hardware accuracy check at every step, not just utilization/Fmax —
+resource-sharing refactors are exactly what apicula#544 slipped through
+simulation on):
+
+| # | Milestone | Change | Hold constant | Measure |
+|---|---|---|---|---|
+| 0 | Baseline | none | — | LUT4/ALU/DFF/BSRAM/MULT9X9 %, Fmax (median of a few seeds), cycles/image (488), images/sec, accuracy — reused as the comparison point for every row below |
+| 1 | Neuron-pool consolidation | Replace the 3 dedicated pools (48/32/10) with 1 shared pool (~48), muxed by `sequencer`'s active-layer state; still fully sequential | Cycle count/image, correctness | MULT9X9 ~90→48; LUT4/Fmax cost of the added layer-select mux (quantify before relying on the freed budget) |
+| 2 | Double-buffer inter-layer activations | Second bank for `l1_out`/`l2_out`; check `cmd_ctrl.v`/UART host protocol for single-image-in-flight assumptions | No scheduling/compute change | BSRAM/LUT cost of the second bank alone, isolated from any throughput benefit |
+| 3 | 2-stage cross-image overlap | Second physical pool (the ~48 MULT9X9 freed by M1, total ~96/96) lets image N+1's layer 1 start while image N is in layer 2/3, using M2's double buffers | — | Steady-state images/sec vs. M0 (expect well under 2x given layer 1's ~80% dominance — measure, don't assume); Fmax re-check (first milestone with two pools + two layer-select paths live at once) |
+| 4 | Stretch — decide after M3's numbers | Either: (a) if overlap gain is small, spend the freed budget on a bigger layer-1 `WAVE_SIZE` instead; or (b) if overlap works and Fmax margin holds, extend to a 3rd concurrent stage | — | Depends on chosen branch |
+
+**Independent side track** (no conflict with the above, can be slotted in
+any time): UART weight-reload (§10) — separate risk/reward profile,
+touches none of the modules above.
+
+No RTL changes made yet for any of the above; M1 is the next concrete
+step whenever this resumes.

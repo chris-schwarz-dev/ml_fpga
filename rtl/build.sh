@@ -18,7 +18,16 @@
 #   IMAGE_HEX   image file in HEX_DIR (default top_tb_img8.hex)
 #   NUM_IMAGES  images in IMAGE_HEX (default 8)
 #   SEED        nextpnr placement seed (default 1)
-#   FREQ        nextpnr target clock in MHz (default 27)
+#   FREQ        nextpnr target clock in MHz (default 27, or 99 with USE_PLL=1
+#               -- FREQ is nextpnr's target, it doesn't derive CLK_HZ itself,
+#               so set both together)
+#   USE_PLL     1 to clock mnist_accelerator from the rPLL (99 MHz) instead of
+#               the raw 27 MHz oscillator (default 0); see clk_reset_gen.v
+#   PLL_IDIV_SEL/PLL_FBDIV_SEL/PLL_ODIV_SEL
+#               rPLL dividers (default 2/10/8 = 99 MHz); real CLK_HZ is
+#               27e6*(FBDIV_SEL+1)/(IDIV_SEL+1), only used when USE_PLL=1.
+#               PFD=27e6/(IDIV_SEL+1) must be 3-500 MHz and
+#               VCO=CLK_HZ*ODIV_SEL must be 500-1250 MHz (clk_reset_gen.v).
 #   OSS_CAD     OSS CAD Suite location
 #
 # Toolchain workarounds (docs/build_log.md, 2026-09-25):
@@ -54,6 +63,10 @@ W3_HEX="${W3_HEX:-network_tb_w3.hex}"; B3_HEX="${B3_HEX:-network_tb_b3.hex}"
 NUM_IMAGES="${NUM_IMAGES:-8}"
 SEED="${SEED:-1}"
 FREQ="${FREQ:-27}"
+USE_PLL="${USE_PLL:-0}"
+PLL_IDIV_SEL="${PLL_IDIV_SEL:-2}"
+PLL_FBDIV_SEL="${PLL_FBDIV_SEL:-10}"
+PLL_ODIV_SEL="${PLL_ODIV_SEL:-8}"
 OUT="$ROOT/build/fpga"
 CHIPDB="$ROOT/build/chipdb/chipdb-GW2A-18C.bin"
 CST="$ROOT/rtl/tangnano20k.cst"
@@ -81,7 +94,9 @@ module top_wrap (
         .WEIGHT_FILE1("$W1_HEX"), .BIAS_FILE1("$B1_HEX"),
         .WEIGHT_FILE2("$W2_HEX"), .BIAS_FILE2("$B2_HEX"),
         .WEIGHT_FILE3("$W3_HEX"), .BIAS_FILE3("$B3_HEX"),
-        .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3)
+        .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3),
+        .USE_PLL($USE_PLL), .PLL_IDIV_SEL($PLL_IDIV_SEL),
+        .PLL_FBDIV_SEL($PLL_FBDIV_SEL), .PLL_ODIV_SEL($PLL_ODIV_SEL)
     ) u (
         .clk27(clk27), .rst_btn(rst_btn),
         .uart_rx_pin(uart_rx_pin), .uart_tx_pin(uart_tx_pin), .led(led)
