@@ -591,3 +591,27 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   layers) flashed to SRAM: `board.py batch` 8/8 correct twice, 398/68/36 = 504
   cycles/image on every image, unchanged from pre-M1. Trained-weight hardware
   run and multi-seed Fmax still open. 17/17 testbenches pass.
+
+## 2026-09-29 — v2 M2: double-buffered layer-1 output (sim + P&R + hardware)
+
+- **Problem**: design.md §14 M2 — second bank for inter-layer activations so
+  a later image's layer 1 can write while an earlier image's layer 2 reads.
+- **Cause**: n/a (planned). Deviation from the §14 table: only `l1_out` is
+  banked. With M3's 2-stage overlap layers 2 and 3 share one pool and run
+  strictly in order for one image, so `l2_out`/`l3_out` are never written
+  while another image reads them; banking them would cost 256+80 flops for
+  nothing.
+- **Change**: `layer_ctrl.v` (`BANKS` param, `wr_bank` port, latch writes the
+  selected bank), `network.v` (2-bank `l1_out`, `wr_bank`/`rd_bank` ports,
+  2:1 bank mux ahead of the layer-2 input mux), `sequencer.v` (`bank` output =
+  image parity, changes only between images; schedule unchanged),
+  `mnist_accelerator.v` (wires `bank` to both), `network_tb.v` (random bank
+  per image + new ping-pong phase: bank 0/1 survive each other's layer-1
+  writes and the other bank's layer 2/3 runs), `sequencer_tb.v` (bank ==
+  image parity).
+- **Result**: 17/17 testbenches pass. Same build as M1 (27 MHz, seed 1, random
+  weights): LUT4 9,928 -> 10,556 (+628); ALU 5,268 (=); DFF 3,401 -> 3,914
+  (+513); BSRAM 29 (=); MULT9X9 48 (=); Fmax 137.23 -> 142.67 MHz (single
+  seed; the 5 MHz gain is placement noise, not a real speedup). Hardware
+  (`board.py batch`, 8 images, run twice): 8/8 correct, 398/68/36 = 504
+  cycles/image, identical to M1.

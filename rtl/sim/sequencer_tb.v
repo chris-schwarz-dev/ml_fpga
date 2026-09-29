@@ -66,6 +66,7 @@ module sequencer_tb;
     wire run_done;
     wire busy;
     wire in_flight;
+    wire bank;
 
     always #5 clk = ~clk;
 
@@ -84,7 +85,8 @@ module sequencer_tb;
         .clear(clear),
         .run_done(run_done),
         .busy(busy),
-        .in_flight(in_flight)
+        .in_flight(in_flight),
+        .bank(bank)
     );
 
     // ---------------- behavioural layers
@@ -173,6 +175,7 @@ module sequencer_tb;
                 if (exp_kind != K_START) err("unexpected l_start");
                 else begin
                     if (l_start !== (1 << exp_layer)) err("wrong l_start layer");
+                    if (bank !== exp_img[0]) err("bank != image parity");
                     if (cyc - t_last != 1) err("l_start gap != 1");
                     if (exp_layer == 0) begin
                         if (exp_img > 0 && cyc - t_img0 != sum_lat2 + NUM_LAYERS)

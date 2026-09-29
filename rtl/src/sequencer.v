@@ -28,7 +28,10 @@ module sequencer #(
     output reg run_done,
     output wire busy,
     output reg in_flight,
-    output wire [$clog2(NUM_LAYERS)-1:0] active_layer
+    output wire [$clog2(NUM_LAYERS)-1:0] active_layer,
+    // layer-1 output ping-pong bank, image parity within a run (0 for the
+    // first image); changes only between images
+    output reg bank
 );
 
     localparam IDLE = 3'd0, CLEAR = 3'd1, START = 3'd2, WAIT = 3'd3, FINISH = 3'd4;
@@ -52,6 +55,7 @@ module sequencer #(
             l_start <= 0;
             l_done_evt <= 0;
             layer <= 0;
+            bank <= 0;
             img <= 0;
             l_done_prev <=0;
             single_r <= 0;
@@ -78,6 +82,7 @@ module sequencer #(
                 CLEAR: begin
                     clear <=1;
                     layer <=0;
+                    bank <= 0;
                     img <= 0;
                     state <= START;
                 end
@@ -103,6 +108,7 @@ module sequencer #(
                             end
                             else begin
                                 img <= img +1; 
+                                bank <= ~bank;
                                 layer <= 0;
                                 state <= START;
                             end
