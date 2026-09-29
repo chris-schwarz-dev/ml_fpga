@@ -14,12 +14,8 @@
 // event sequence for a run:
 //   clear, then per image: l_start[0], l_done_evt[0], l_start[1], ...,
 //   l_done_evt[N-1] (+ next_image on the same cycle), then run_done.
-// Exact cycle gaps (all follow from the FSM being data-independent):
-//   clear -> l_start[0]                 1
-//   l_done_evt[l] -> l_start[l+1]       1   (also evt[N-1] -> next l_start[0])
-//   l_start[l] -> l_done_evt[l]         LAT[l] + 2
-//   l_done_evt[N-1] -> run_done         1
-//   image period (l_start[0] to next)   sum(LAT+2) + NUM_LAYERS
+// (v2 M3: two-track overlap; the checker logs per-layer events and
+// checks the exact relations between them.)
 // Also checked: every pulse is exactly one cycle (a second high cycle
 // shows up as an unexpected event), no X, busy, registered in_flight
 // (high from l_start[0] to l_done_evt[N-1]), total run length, and that
@@ -52,7 +48,7 @@ module sequencer_tb;
     localparam NUM_IMAGES = 4;
     localparam NUM_LAYERS = 3;
 
-    localparam K_IDLE = 0, K_CLEAR = 1, K_START = 2, K_EVT = 3, K_DONE = 4;
+    localparam K_IDLE = 0, K_CLEAR = 1, K_START = 2;
 
     reg clk = 0;
     reg rst;
@@ -66,7 +62,8 @@ module sequencer_tb;
     wire run_done;
     wire busy;
     wire in_flight;
-    wire bank;
+    wire [1:0] active_layer;
+    wire bank_a, bank_b;
 
     always #5 clk = ~clk;
 
@@ -86,7 +83,9 @@ module sequencer_tb;
         .run_done(run_done),
         .busy(busy),
         .in_flight(in_flight),
-        .bank(bank)
+        .active_layer(active_layer),
+        .bank_a(bank_a),
+        .bank_b(bank_b)
     );
 
     // ---------------- behavioural layers
@@ -116,26 +115,35 @@ module sequencer_tb;
     endgenerate
 
     // ---------------- checker
+    // Two-track overlap: the events of the layers interleave, so the checker
+    // logs every start/done per layer and image and checks the relations
+    // between them (all exact, the FSM is data-independent):
+    //   clear -> start[0][0]                      1
+    //   start[0][i+1] = start[1][i] + 1           (A restarts after the hand-off)
+    //   start[1][i]   = max(done[0][i], done[2][i-1]) + 1
+    //   start[2][i]   = done[1][i]                (same cycle)
+    //   done[l][i]    = start[l][i] + LAT[l] + 2
+    //   next_image    = done[0]                   (same cycle)
+    //   run_done      = last done[2] + 1
     integer cyc;
     integer fail_count;
     reg chk_en;
     integer exp_kind;
-    integer exp_layer;
-    integer exp_img;
     integer t_clear;
-    integer t_last;
-    integer t_start;
-    integer t_img0;
     integer runs_done;
     reg running;
     reg infl;
-    integer k;
-    integer sum_lat2;
     integer run_imgs;                 // images the current run must contain
+    integer s_t [0:NUM_LAYERS*NUM_IMAGES-1];
+    integer e_t [0:NUM_LAYERS*NUM_IMAGES-1];
+    integer ns [0:NUM_LAYERS-1];
+    integer ne [0:NUM_LAYERS-1];
+    integer l, i, m;
+    integer max_ov;                   // deepest observed overlap, images
 
     always @(posedge clk) cyc = cyc + 1;
 
-    task err(input [8*40-1:0] msg);
+    task err(input [8*48-1:0] msg);
         begin
             fail_count = fail_count + 1;
             $display("FAIL @%0d: %0s", cyc, msg);
@@ -144,86 +152,85 @@ module sequencer_tb;
 
     always @(negedge clk) begin
         if (chk_en == 1) begin
-            sum_lat2 = 0;
-            for (k = 0; k < NUM_LAYERS; k = k + 1) sum_lat2 = sum_lat2 + lat[k] + 2;
-
-            if ((^{clear, l_start, l_done_evt, next_image, run_done, busy, in_flight}) === 1'bx)
+            if ((^{clear, l_start, l_done_evt, next_image, run_done, busy, in_flight, bank_a, bank_b}) === 1'bx)
                 err("X on an output");
 
             // busy: high from the accepted run until run_done shows up
             if (run_done == 1) running = 0;
             if (busy !== running) err("busy wrong");
 
-            // in_flight: registered level, l_start[0] .. l_done_evt[N-1]
+            // in_flight: from the first l_start[0] to the last l_done_evt[N-1]
             if (l_start[0] == 1) infl = 1;
-            else if (l_done_evt[NUM_LAYERS-1] == 1) infl = 0;
+            if (l_done_evt[NUM_LAYERS-1] == 1 && ne[NUM_LAYERS-1] == run_imgs - 1) infl = 0;
             if (in_flight !== infl) err("in_flight wrong");
 
             if (clear == 1) begin
                 if (exp_kind != K_CLEAR) err("unexpected clear");
                 else begin
                     t_clear = cyc;
-                    t_last = cyc;
                     exp_kind = K_START;
-                    exp_layer = 0;
-                    exp_img = 0;
+                    for (l = 0; l < NUM_LAYERS; l = l + 1) begin ns[l] = 0; ne[l] = 0; end
                 end
                 if (l_start != 0 || l_done_evt != 0 || next_image == 1 || run_done == 1)
                     err("clear not alone");
             end
-            else if (l_start != 0) begin
-                if (exp_kind != K_START) err("unexpected l_start");
-                else begin
-                    if (l_start !== (1 << exp_layer)) err("wrong l_start layer");
-                    if (bank !== exp_img[0]) err("bank != image parity");
-                    if (cyc - t_last != 1) err("l_start gap != 1");
-                    if (exp_layer == 0) begin
-                        if (exp_img > 0 && cyc - t_img0 != sum_lat2 + NUM_LAYERS)
-                            err("image period wrong");
-                        t_img0 = cyc;
-                    end
-                    t_start = cyc;
-                    exp_kind = K_EVT;
-                end
-                if (l_done_evt != 0 || next_image == 1 || run_done == 1)
-                    err("l_start not alone");
+            else if (exp_kind != K_START) begin
+                if (l_start != 0 || l_done_evt != 0 || next_image == 1 || run_done == 1)
+                    err("pulse outside a run");
             end
-            else if (l_done_evt != 0) begin
-                if (exp_kind != K_EVT) err("unexpected l_done_evt");
-                else begin
-                    if (l_done_evt !== (1 << exp_layer)) err("wrong evt layer");
-                    if (cyc - t_start != lat[exp_layer] + 2) err("start->done gap wrong");
-                    if (next_image !== (exp_layer == NUM_LAYERS - 1))
-                        err("next_image wrong");
-                    t_last = cyc;
-                    if (exp_layer == NUM_LAYERS - 1) begin
-                        if (exp_img == run_imgs - 1) exp_kind = K_DONE;
-                        else begin
-                            exp_img = exp_img + 1;
-                            exp_layer = 0;
-                            exp_kind = K_START;
-                        end
-                    end
+            else begin
+                // done events first: start[2] shares their cycle
+                for (l = 0; l < NUM_LAYERS; l = l + 1) if (l_done_evt[l] == 1) begin
+                    i = ne[l];
+                    if (i >= run_imgs || ns[l] <= i) err("done event without start");
                     else begin
-                        exp_layer = exp_layer + 1;
-                        exp_kind = K_START;
+                        if (cyc - s_t[l*NUM_IMAGES + i] != lat[l] + 2) err("start->done gap wrong");
+                        e_t[l*NUM_IMAGES + i] = cyc;
                     end
+                    ne[l] = ne[l] + 1;
                 end
-                if (run_done == 1) err("run_done with evt");
-            end
-            else if (run_done == 1) begin
-                if (exp_kind != K_DONE) err("unexpected run_done");
-                else begin
-                    if (cyc - t_last != 1) err("run_done gap != 1");
-                    if (cyc - t_clear != 1 + (run_imgs - 1) * (sum_lat2 + NUM_LAYERS)
-                                           + sum_lat2 + (NUM_LAYERS - 1) + 1)
-                        err("total run length wrong");
+                if (next_image !== l_done_evt[0]) err("next_image != l_done_evt[0]");
+
+                for (l = 0; l < NUM_LAYERS; l = l + 1) if (l_start[l] == 1) begin
+                    i = ns[l];
+                    if (i >= run_imgs) err("too many starts");
+                    else begin
+                        s_t[l*NUM_IMAGES + i] = cyc;
+                        if (l == 0) begin
+                            if (bank_a !== i[0]) err("bank_a != image parity");
+                            if (i == 0) begin
+                                if (cyc - t_clear != 1) err("first start gap != 1");
+                            end
+                            else if (cyc != s_t[NUM_IMAGES + i - 1] + 1) err("A restart not 1 after hand-off");
+                        end
+                        if (l == 1) begin
+                            if (bank_b !== i[0]) err("bank_b != image parity");
+                            if (ne[0] <= i) err("layer 2 before layer 1 done");
+                            else begin
+                                m = e_t[i];
+                                if (i > 0 && ne[2] < i) err("layer 2 before layer 3 free");
+                                else if (i > 0 && e_t[2*NUM_IMAGES + i - 1] > m) m = e_t[2*NUM_IMAGES + i - 1];
+                                if (cyc != m + 1) err("hand-off timing wrong");
+                            end
+                            // overlap depth: images between layer-1 start and layer-3 done
+                            if (ns[0] - ne[2] > max_ov) max_ov = ns[0] - ne[2];
+                        end
+                        if (l == 2 && (ne[1] <= i || cyc != e_t[NUM_IMAGES + i]))
+                            err("layer 3 not with layer 2 done");
+                    end
+                    ns[l] = ns[l] + 1;
+                end
+
+                if (run_done == 1) begin
+                    if (ne[NUM_LAYERS-1] != run_imgs) err("run_done before last image");
+                    else if (cyc - e_t[(NUM_LAYERS-1)*NUM_IMAGES + run_imgs - 1] != 1) err("run_done gap != 1");
+                    for (l = 0; l < NUM_LAYERS; l = l + 1)
+                        if (ns[l] != run_imgs || ne[l] != run_imgs) err("wrong start/done count");
                     runs_done = runs_done + 1;
                     exp_kind = K_IDLE;
                 end
-                if (next_image == 1) err("run_done with next_image");
+                else if (ne[NUM_LAYERS-1] == run_imgs && cyc - e_t[(NUM_LAYERS-1)*NUM_IMAGES + run_imgs - 1] > 1) err("no run_done after last image");
             end
-            else if (next_image == 1) err("next_image without evt");
         end
     end
 
@@ -313,8 +320,7 @@ module sequencer_tb;
         fail_count = 0;
         chk_en = 0;
         exp_kind = K_IDLE;
-        exp_layer = 0;
-        exp_img = 0;
+        max_ov = 0;
         runs_done = 0;
         running = 0;
         infl = 0;
@@ -334,7 +340,7 @@ module sequencer_tb;
         poke_run;
         repeat (20) @(posedge clk);
         poke_run;
-        repeat (40) @(posedge clk);
+        repeat (25) @(posedge clk);
         poke_run;
         wait_run_done(2000);
         repeat (10) @(posedge clk);       // idle: no stray pulses
@@ -384,7 +390,17 @@ module sequencer_tb;
         single <= 0;
         repeat (10) @(posedge clk);
 
-        if (runs_done != 7) err("wrong number of completed runs");
+        // --- 9. B-bound (layers 2/3 slower than layer 1), then A-bound
+        set_lat(2, 30, 20);
+        do_run;
+        wait_run_done(2000);
+        set_lat(40, 3, 2);
+        do_run;
+        wait_run_done(4000);
+        repeat (10) @(posedge clk);
+        if (max_ov < 1) err("no overlap observed");
+
+        if (runs_done != 9) err("wrong number of completed runs");
 
         if (fail_count == 0)
             $display("ALL PASS");

@@ -34,7 +34,9 @@
 //     data-independent timing, buffers cleared, image pointer wrapped
 //   - per stage the latency (done - start) is identical for all images and
 //     equals the network latency (396/66/34) plus a small constant; stages and
-//     images are in order; image period is constant
+//     images are in order; image period is constant; layer 1 of image i
+//     overlaps layers 2/3 of image i-1 (v2 M3) but never starts before
+//     image i-1 has been handed to layer 2
 //   - button reset in the middle of a run: everything stops, nothing is
 //     dumped, leds off, the next 'R' gives a correct stream starting at image 0
 //   - no X on tx/leds after reset, overflow never set
@@ -260,7 +262,8 @@ module top_chk #(
                     if (lat != lat0[st]) err("stage latency differs between images");
                     if (lat < expect_lat[st] || lat > expect_lat[st] + 4) err("stage latency off network latency");
                     if (st > 0 && rec_start[idx] < rec_done[idx - NI]) err("stage started before previous done");
-                    if (st == 0 && img > 0 && rec_start[idx] < rec_done[2*NI + img - 1]) err("image started before previous done");
+                    if (st == 0 && img > 0 && rec_start[idx] < rec_start[NI + img - 1]) err("image started before previous image reached layer 2");
+                    if (st == 1 && img > 0 && rec_start[idx] < rec_done[2*NI + img - 1]) err("layer 2 started before previous image done");
                     if (st == 0 && img > 1 &&
                         rec_start[idx] - rec_start[idx - 1] != rec_start[1] - rec_start[0]) err("image period not constant");
                 end

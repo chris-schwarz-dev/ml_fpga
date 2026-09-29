@@ -20,7 +20,13 @@ module neuron_pool #(
     parameter LANES1 = 48, parameter LANES2 = 32, parameter LANES3 = 10,
     parameter NUM_INPUTS1 = 196, parameter NUM_INPUTS2 = 64, parameter NUM_INPUTS3 = 32,
     parameter SHIFT1 = 12, parameter SHIFT2 = 12, parameter SHIFT3 = 12,
-    parameter HAS_ACT3 = 0
+    parameter HAS_ACT3 = 0,
+    // which layers this pool serves; a disabled layer's select is constant 0
+    // so its mux legs and sat_shift fold away (network.v: pool A serves
+    // layer 1 only, pool B layers 2 and 3). Unselected (idle) falls through
+    // to layer 3's leg, as before. A pool serving exactly one layer needs
+    // active_layer tied to that layer's number.
+    parameter EN1 = 1, parameter EN2 = 1, parameter EN3 = 1
 ) (
     input wire clk,
     input wire rst,
@@ -42,9 +48,9 @@ module neuron_pool #(
     localparam MAX_INPUTS = 196;
     localparam IDX_W = $clog2(MAX_INPUTS+1);
 
-    wire sel1 = (active_layer == 0);
-    wire sel2 = (active_layer == 1);
-    wire sel3 = (active_layer == 2);
+    wire sel1 = (EN1 == 1) && (active_layer == 0);
+    wire sel2 = (EN2 == 1) && (active_layer == 1);
+    wire sel3 = (EN3 == 1) && (active_layer == 2);
 
     wire start = (sel1 & start_n[0]) | (sel2 & start_n[1]) | (sel3 & start_n[2]);
     wire [DATA_WIDTH-1:0] x_in = sel1 ? x_in1 : sel2 ? x_in2 : x_in3;
