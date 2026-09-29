@@ -95,6 +95,14 @@ def cmd_batch(a) -> int:
     print(f"per-image total cycles: {sorted(totals)} "
           f"({'deterministic' if len(totals) == 1 else 'NOT deterministic'}), "
           f"{max(totals) / CLK_HZ * 1e6:.2f} us at {CLK_HZ / 1e6:g} MHz")
+    # image period = layer-1 start to the next image's layer-1 start; with
+    # overlapped layers (v2 M3) this is below the latency above
+    periods = sorted({b[0][0] - a[0][0] for a, b in zip(recs, recs[1:])})
+    if periods:
+        span = recs[-1][-1][1] - recs[0][0][0]
+        print(f"image period cycles: {periods}, batch {span} cycles for "
+              f"{len(recs)} images = {span / len(recs):.1f} cycles/image "
+              f"({len(recs) * CLK_HZ / span:,.0f} images/s at {CLK_HZ / 1e6:g} MHz)")
     return bad
 
 

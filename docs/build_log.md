@@ -615,3 +615,27 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   seed; the 5 MHz gain is placement noise, not a real speedup). Hardware
   (`board.py batch`, 8 images, run twice): 8/8 correct, 398/68/36 = 504
   cycles/image, identical to M1.
+
+## 2026-09-29 — v2 M3: two-stage cross-image overlap (sim + P&R + hardware)
+
+- **Problem**: design.md §14 M3 — start image i+1's layer 1 while image i is
+  in layers 2/3. Sequential schedule was 504 cycles/image on hardware.
+- **Cause**: n/a (planned). Layer 1 is 392 of 488 ideal cycles, so 1.25x is
+  the ceiling for this split.
+- **Change**: `neuron_pool.v` (`EN1/2/3` params; disabled layer's select is
+  constant 0), `network.v` (pool A: 48 lanes, layer 1 only; pool B: 32 lanes,
+  layers 2/3; two pool_done/pool_out sets), `sequencer.v` (rewritten as two
+  tracks: A runs layer 1, hand-off to B when B is free, A restarts 1 cycle
+  after the hand-off; `bank_a`/`bank_b` replace `bank`; `next_image` at
+  layer-1 done; layer 3 starts in the same cycle as layer 2's done event),
+  `mnist_accelerator.v` (bank wiring), `sequencer_tb.v` (event-log checker,
+  exact relations, B-bound and A-bound latencies, overlap observed),
+  `top_tb.v` (image-start ordering check relaxed to the hand-off),
+  `tools/board.py` (image period / images-per-second line in `batch`).
+- **Result**: 17/17 testbenches pass. P&R (27 MHz, seed 1, random weights):
+  LUT4 14,895 (M2: 10,556, +4,339); ALU 8,482 (5,268); DFF 5,232 (3,914);
+  BSRAM 29 (=); MULT9X9 80 (48); Fmax 141.44 MHz (single seed). Hardware
+  (`board.py batch`, 8 images, run twice): 8/8 correct, per-image latency
+  398/68/36 = 503 cycles (was 504: layer 3 no longer spends a START cycle),
+  image period 400 cycles, batch 3,303 cycles for 8 images = 412.9
+  cycles/image, i.e. 1.22x on 8 images (1.26x steady state) at 27 MHz.
