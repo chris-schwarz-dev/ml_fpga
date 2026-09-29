@@ -34,6 +34,10 @@ module layer_ctrl #(
     parameter NUM_NEURONS = 64,
     parameter WAVE_SIZE = 48,
     parameter POOL_LANES = 48,
+    // number of layer_out banks (ping-pong): the latch writes bank wr_bank,
+    // layer_out is BANKS copies of NUM_NEURONS*DATA_WIDTH, bank b at
+    // [b*NUM_NEURONS*DATA_WIDTH +: NUM_NEURONS*DATA_WIDTH]
+    parameter BANKS = 1,
     // $readmemh paths, resolved relative to where vvp / yosys is run
     parameter WEIGHT_FILE = "",
     parameter BIAS_FILE = ""
@@ -42,6 +46,9 @@ module layer_ctrl #(
     input wire start_layer,
     input wire clk,
     input wire active,
+    // bank the wave-end latch writes; sampled at each latch, so it must not
+    // change while this layer is running (ignored when BANKS = 1)
+    input wire wr_bank,
 
     output wire [$clog2(NUM_INPUTS+1)-1:0] x_addr,
 
@@ -53,7 +60,7 @@ module layer_ctrl #(
     output reg start_n,
 
     output reg layer_done,
-    output reg [NUM_NEURONS*DATA_WIDTH-1:0] layer_out
+    output reg [BANKS*NUM_NEURONS*DATA_WIDTH-1:0] layer_out
 );
 
     // how many waves it takes to cover all NUM_NEURONS, WAVE_SIZE at a
@@ -72,7 +79,7 @@ module layer_ctrl #(
     reg [$clog2(TOTAL_WAVES+1)-1:0] wave_counter;
     reg wave_done_prev;
 
-    integer k, w;
+    integer k, w, b;
 
     // flat arrays (not per-instance hierarchical signals), so they can be
     // indexed with a real runtime variable from inside the always block
@@ -208,8 +215,10 @@ module layer_ctrl #(
                         // runtime wave check, so Yosys prunes the body
                         // before it ever sees the out-of-range index
                         if ((w * WAVE_SIZE + k) < NUM_NEURONS) begin
-                            if (wave_counter == w) begin
-                                layer_out[(w * WAVE_SIZE + k) * DATA_WIDTH +: DATA_WIDTH] <= pool_out[k*DATA_WIDTH +: DATA_WIDTH];
+                            for (b = 0; b < BANKS; b = b + 1) begin
+                                if (wave_counter == w && (BANKS == 1 || wr_bank == b)) begin
+                                    layer_out[(b * NUM_NEURONS + w * WAVE_SIZE + k) * DATA_WIDTH +: DATA_WIDTH] <= pool_out[k*DATA_WIDTH +: DATA_WIDTH];
+                                end
                             end
                         end
                     end

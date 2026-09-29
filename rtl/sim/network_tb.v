@@ -44,6 +44,7 @@ module network_tb;
     reg rst;
     reg [2:0] l_start;
     reg [1:0] active_layer;
+    reg wr_bank, rd_bank;
     reg [7:0] x_in1;
     wire [$clog2(197)-1:0] x_addr1;
     wire [2:0] l_done;
@@ -59,7 +60,7 @@ module network_tb;
         .WEIGHT_FILE2("network_tb_w2.hex"), .BIAS_FILE2("network_tb_b2.hex"),
         .WEIGHT_FILE3("network_tb_w3.hex"), .BIAS_FILE3("network_tb_b3.hex")
     ) dut (
-        .clk(clk), .rst(rst), .active_layer(active_layer), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
+        .clk(clk), .rst(rst), .active_layer(active_layer), .wr_bank(wr_bank), .rd_bank(rd_bank), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
         .l_done(l_done), .label(label), .stage_data1(stage_data1), .stage_data2(stage_data2)
     );
 
@@ -164,12 +165,13 @@ module network_tb;
 
     // ---------------- layer output checks
     integer c;
+    reg chk_bank;
     reg [7:0] cv;
     reg [7:0] g8;
     task check_l1;
         begin
             for (c = 0; c < 64; c = c + 1) begin
-                cv = dut.l1_out[c*8 +: 8];
+                cv = dut.l1_out[(chk_bank*64 + c)*8 +: 8];
                 g8 = g1[c];
                 if (cv !== g8) begin
                     err("L1 output wrong");
@@ -267,6 +269,9 @@ module network_tb;
             cur = img;
             compute_golden(img);
             seen_label[g_label] = 1;
+            chk_bank = $random(gs) & 1;     // either bank, same for the whole image
+            wr_bank <= chk_bank;
+            rd_bank <= chk_bank;
             run_layer(0);
             check_l1;
             gap;
@@ -282,6 +287,29 @@ module network_tb;
             gap;
             if (l_done !== 3'b111) err("l_done not held high while idle");
             check_l3;               // label stable in idle
+        end
+    endtask
+
+    // ping-pong: A's layer 1 in bank 0, B's in bank 1, then A's layers 2/3
+    // read bank 0 and B's read bank 1 -- each bank must survive the other
+    // one's layer-1 write and the layer 2/3 runs on the other bank, and a
+    // third image C rewriting bank 0 must leave B's bank 1 alone
+    task run_pingpong(input integer a, input integer b, input integer cc);
+        begin
+            cur = a; compute_golden(a); seen_label[g_label] = 1;
+            chk_bank = 0; wr_bank <= 0; run_layer(0); check_l1;
+            cur = b; compute_golden(b); seen_label[g_label] = 1;
+            chk_bank = 1; wr_bank <= 1; run_layer(0); check_l1;
+            compute_golden(a); chk_bank = 0; check_l1;      // A still in bank 0
+            rd_bank <= 0; gap;
+            run_layer(1); check_l2; run_layer(2); check_l3;
+            compute_golden(b); chk_bank = 1; check_l1;      // B still in bank 1
+            cur = cc; compute_golden(cc);
+            chk_bank = 0; wr_bank <= 0; run_layer(0); check_l1;   // C over A
+            compute_golden(b); chk_bank = 1; check_l1;      // B untouched by C
+            rd_bank <= 1; gap;
+            cur = b; run_layer(1); check_l2; run_layer(2); check_l3;
+            compute_golden(cc); chk_bank = 0; check_l1;     // C untouched by B's layers
         end
     endtask
 
@@ -307,6 +335,9 @@ module network_tb;
         rst = 1;
         l_start = 0;
         active_layer = 0;
+        wr_bank = 0;
+        rd_bank = 0;
+        chk_bank = 0;
         x_in1 = 0;
         for (ii = 0; ii < 10; ii = ii + 1) seen_label[ii] = 0;
         // per wave NUM_INPUTS+2 edges (start_n edge, accumulate, done detect),
@@ -375,6 +406,12 @@ module network_tb;
         done_prev = 0;
         mon_en = 1;
         for (ii = 0; ii < NIMG; ii = ii + 1) run_image(ii);
+
+        // --- 4. ping-pong banks
+        for (t = 0; t < 12; t = t + 1)
+            run_pingpong(($random(seed) & 32'h7fffffff) % NIMG,
+                         ($random(seed) & 32'h7fffffff) % NIMG,
+                         ($random(seed) & 32'h7fffffff) % NIMG);
 
         n_lab = 0;
         for (ii = 0; ii < 10; ii = ii + 1) n_lab = n_lab + seen_label[ii];

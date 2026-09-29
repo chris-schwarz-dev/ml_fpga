@@ -87,6 +87,7 @@ module mnist_accelerator #(
     wire seq_busy;
     wire [NUM_LAYERS-1:0] l_start, l_done, l_done_evt;
     wire [1:0] active_layer;
+    wire bank;
     wire next_image, clear, run_done;
     wire [$clog2(196+1)-1:0] x_addr1;
     wire [DATA_WIDTH-1:0] x_in1;
@@ -135,7 +136,7 @@ module mnist_accelerator #(
 
     sequencer #(.NUM_IMAGES(NUM_IMAGES), .NUM_LAYERS(NUM_LAYERS)) u_seq (
         .clk(clk), .rst(rst), .run(run), .single(single), .l_done(l_done),
-        .l_start(l_start), .active_layer(active_layer), .l_done_evt(l_done_evt), .next_image(next_image),
+        .l_start(l_start), .active_layer(active_layer), .bank(bank), .l_done_evt(l_done_evt), .next_image(next_image),
         .clear(clear), .run_done(run_done), .busy(seq_busy), .in_flight()
     );
 
@@ -153,7 +154,7 @@ module mnist_accelerator #(
         .WEIGHT_FILE3(WEIGHT_FILE3), .BIAS_FILE3(BIAS_FILE3),
         .SHIFT1(SHIFT1), .SHIFT2(SHIFT2), .SHIFT3(SHIFT3)
     ) u_net (
-        .clk(clk), .rst(rst), .active_layer(active_layer), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
+        .clk(clk), .rst(rst), .active_layer(active_layer), .wr_bank(bank), .rd_bank(bank), .l_start(l_start), .x_in1(x_in1), .x_addr1(x_addr1),
         .l_done(l_done), .label(label), .stage_data1(), .stage_data2()
     );
 
