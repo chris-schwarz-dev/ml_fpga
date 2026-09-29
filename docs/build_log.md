@@ -575,3 +575,19 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   Fmax 134.92 -> 137.23 MHz (single seed, not a median). **Not yet done**:
   8/8 hardware run (required for M1, apicula#544 history) and
   multi-seed Fmax.
+
+## 2026-09-29 — v2 M1: 8/8 on hardware (random weights only)
+
+- **Problem**: M1 still lacked its required hardware run (apicula#544 history).
+  A trained-weight M1 build (shifts 9/8/9, the only config that exercises the
+  per-layer `sat_shift` mux) could not be made: `rtl/generated/` is gitignored
+  and absent on this checkout, and no `mlp_int8_hw.npz` or MNIST idx files were
+  found under `python/` or WSL `Ubuntu:/home`; `rtl/build.sh` exited at
+  `model.env` not found.
+- **Cause**: derived/untracked inputs missing from this checkout (confirmed by
+  `ls`, `find`).
+- **Change**: none to RTL.
+- **Result**: M1 bitstream (27 MHz, seed 1, random weights, shift 12 on all
+  layers) flashed to SRAM: `board.py batch` 8/8 correct twice, 398/68/36 = 504
+  cycles/image on every image, unchanged from pre-M1. Trained-weight hardware
+  run and multi-seed Fmax still open. 17/17 testbenches pass.
