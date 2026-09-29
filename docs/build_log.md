@@ -646,3 +646,20 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
 - **Cause**: multiplier budget at the limit (confirmed by the nextpnr log at 96/96).
 - **Change**: `network.v` pool A 64 lanes (layer 1, 1 wave of 196 cycles); pool B 16 lanes (layers 2/3; layer 2 takes 2 waves). Sequencer/TB/hex generators/python reference geometry updated to (196,64,64), (64,32,16), (32,10,10). Expected latencies {198, 132, 34}.
 - **Result**: 17/17 testbenches pass, python 4/4. P&R (seed 1, 27 MHz): LUT4 14833, ALU 8458, DFF 5232, BSRAM 29, MULT9X9 80/96, Fmax 141.42 MHz. Hardware 8/8 correct; layers [200,134,36] cycles, image period 202 cycles, batch 223.1 cycles/image = 121,008 images/s at 27 MHz.
+
+## 2026-09-29 — Hardware sweep: v1 vs M1..M4 at 27/54/63/72/81 MHz
+
+- **Problem**: need real-hardware throughput per version and clock, and the per-version PLL ceiling (M1/M2 add logic that could move the 72-81 MHz bracket from 2026-09-28).
+- **Cause**: n/a (measurement). Method: `tools/sweep_build.sh` builds each commit (v1=276e530, M1=4e88b54, M2=e7bf9c8, M3=6cd9064, M4=568397c) with `USE_PLL`/`FREQ` set per clock (27 = raw oscillator; 54/63/72/81 via rPLL IDIV=2, FBDIV=5/6/7/8, ODIV=16/16/16/8), seed 1, random test weights, 8 images. Each bitstream flashed, `board.py batch --clk-mhz` run 3x. Cycles come from the on-chip counter, images/s = 8 images x clk / batch span, so the wall-clock figure assumes the PLL runs at its programmed frequency.
+- **Change**: `tools/sweep_build.sh` (new), `tools/board.py` (`--clk-mhz`).
+- **Result** (image period cycles; images/s; "x/8" = correct labels, identical in all 3 runs unless noted):
+
+  | ver | period | 27 | 54 | 63 | 72 | 81 |
+  |---|---|---|---|---|---|---|
+  | v1 | 505 | 53,479 | 106,957 | 124,783 | 142,610 | FAIL 4/8 |
+  | M1 | 505 | 53,479 | 106,957 | 124,783 | FAIL 3-4/8 | FAIL 2/8 |
+  | M2 | 505 | 53,479 | 106,957 | 124,783 | FAIL 3/8 | FAIL 3/8 |
+  | M3 | 400 | 65,395 | 130,790 | 152,589 | 174,387 | FAIL 0-1/8 |
+  | M4 | 202 | 121,008 | 242,017 | 282,353 | 322,689 | FAIL 2-3/8 |
+
+  Best passing: M4 @ 72 MHz = 322,689 images/s = 6.0x v1@27 and 2.3x v1@72 (its own best). Post-route STA Fmax was 127-151 MHz for every build, so STA does not predict the failures. M1/M2 fail already at 72 MHz (bracket 63-72 MHz); M3/M4 hold 72 and fail at 81. Only one seed per point; 72 MHz being a pass for M3/M4 but a fail for M1/M2 may be placement luck rather than a real ceiling difference. Board left with M4 @ 72 MHz.

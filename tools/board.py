@@ -27,7 +27,7 @@ import time
 NUM_INPUTS = 196
 NUM_STAGES = 3
 REC_BYTES = 9
-CLK_HZ = 27_000_000
+CLK_HZ = 27_000_000          # overridden by --clk-mhz for PLL builds
 
 
 def dump_len(num_images: int) -> int:
@@ -86,6 +86,8 @@ def read_exact(s, n: int) -> bytes:
 
 
 def cmd_batch(a) -> int:
+    global CLK_HZ
+    CLK_HZ = round(a.clk_mhz * 1e6)
     golden = read_hex(a.labels) if a.labels else None
     with open_port(a.port, a.timeout) as s:
         s.write(b"R")
@@ -147,6 +149,8 @@ def main() -> int:
         q.add_argument("--labels", help="golden labels .hex, one per line")
         q.add_argument("--timeout", type=float, default=2.0)
         if name == "batch":
+            q.add_argument("--clk-mhz", type=float, default=27.0,
+                           help="chip clock the bitstream was built for (default 27)")
             q.add_argument("--num-images", type=int, required=True,
                            help="NUM_IMAGES the bitstream was built with")
         else:
