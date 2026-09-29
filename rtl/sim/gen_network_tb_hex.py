@@ -14,8 +14,8 @@ import random
 # small biases so the image-dependent part dominates with the fixed >>12
 # shift (larger biases make every image give the same label)
 LAYERS = [
-    (196, 64, 48, True, -(1 << 12), 1 << 12),
-    (64, 32, 32, True, -(1 << 12), 1 << 12),
+    (196, 64, 64, True, -(1 << 12), 1 << 12),
+    (64, 32, 16, True, -(1 << 12), 1 << 12),
     (32, 10, 10, False, -(1 << 10), 1 << 10),
 ]
 SHIFT = 12

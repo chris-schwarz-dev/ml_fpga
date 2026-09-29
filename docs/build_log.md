@@ -639,3 +639,10 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   398/68/36 = 503 cycles (was 504: layer 3 no longer spends a START cycle),
   image period 400 cycles, batch 3,303 cycles for 8 images = 412.9
   cycles/image, i.e. 1.22x on 8 images (1.26x steady state) at 27 MHz.
+
+## 2026-09-29 — v2 M4: 64-lane layer-1 pool A, 16-lane pool B
+
+- **Problem**: M4 with pool A=64 lanes and the previous pool B failed P&R: 96/96 MULT9X9, LUT4 17340/20736, "Unable to find legal placement".
+- **Cause**: multiplier budget at the limit (confirmed by the nextpnr log at 96/96).
+- **Change**: `network.v` pool A 64 lanes (layer 1, 1 wave of 196 cycles); pool B 16 lanes (layers 2/3; layer 2 takes 2 waves). Sequencer/TB/hex generators/python reference geometry updated to (196,64,64), (64,32,16), (32,10,10). Expected latencies {198, 132, 34}.
+- **Result**: 17/17 testbenches pass, python 4/4. P&R (seed 1, 27 MHz): LUT4 14833, ALU 8458, DFF 5232, BSRAM 29, MULT9X9 80/96, Fmax 141.42 MHz. Hardware 8/8 correct; layers [200,134,36] cycles, image period 202 cycles, batch 223.1 cycles/image = 121,008 images/s at 27 MHz.

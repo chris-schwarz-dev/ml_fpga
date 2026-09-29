@@ -21,7 +21,7 @@ from mnist_fpga.rtl_hex import read_images, read_layer  # noqa: E402
 
 SIM = ROOT / "rtl" / "sim"
 # (NUM_INPUTS, NUM_NEURONS, WAVE_SIZE, relu), as instantiated in network.v
-LAYERS = [(196, 64, 48, True), (64, 32, 32, True), (32, 10, 10, False)]
+LAYERS = [(196, 64, 64, True), (64, 32, 16, True), (32, 10, 10, False)]
 TB_SHIFT = 12   # the testbenches use network.v's default shift everywhere
 
 

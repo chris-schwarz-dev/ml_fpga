@@ -19,7 +19,7 @@ from mnist_fpga.reference import ACC_BITS
 
 # (num_inputs, num_neurons, wave_size) per layer, as instantiated in
 # rtl/src/network.v -- the compiler refuses a model that doesn't fit
-GEOMETRY = [(196, 64, 48), (64, 32, 32), (32, 10, 10)]
+GEOMETRY = [(196, 64, 64), (64, 32, 16), (32, 10, 10)]
 
 
 def _read_words(path: str) -> list[int]:
