@@ -13,7 +13,7 @@ Writes
 """
 import random
 
-LAYERS = [(196, 64, 48, True), (64, 32, 32, True), (32, 10, 10, False)]
+LAYERS = [(196, 64, 64, True), (64, 32, 16, True), (32, 10, 10, False)]
 SHIFT = 12
 NIMG = 8
 

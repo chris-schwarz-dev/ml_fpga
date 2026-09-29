@@ -33,7 +33,7 @@
 //   - second run gives an identical log (same labels, same cycle counts):
 //     data-independent timing, buffers cleared, image pointer wrapped
 //   - per stage the latency (done - start) is identical for all images and
-//     equals the network latency (396/66/34) plus a small constant; stages and
+//     equals the network latency (198/132/34) plus a small constant; stages and
 //     images are in order; image period is constant; layer 1 of image i
 //     overlaps layers 2/3 of image i-1 (v2 M3) but never starts before
 //     image i-1 has been handed to layer 2
@@ -387,8 +387,8 @@ module top_chk #(
         rx_n = 0;
         n_want = N_EXP;
         have_ref = 0;
-        expect_lat[0] = 396;
-        expect_lat[1] = 66;
+        expect_lat[0] = 198;
+        expect_lat[1] = 132;
         expect_lat[2] = 34;
         tcnt = 0;
         for (s = 0; s < 3; s = s + 1) begin cur_start[s] = 0; dnum[s] = 0; end

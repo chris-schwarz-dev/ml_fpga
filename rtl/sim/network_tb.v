@@ -79,11 +79,11 @@ module network_tb;
         x_in1 <= (x_addr1 < 196) ? imgmem[cur*196 + x_addr1] : 8'd0;
 
     // ---------------- golden model
-    reg [48*8-1:0]  w1mem [0:2*196-1];
-    reg [32*8-1:0]  w2mem [0:63];
+    reg [64*8-1:0]  w1mem [0:196-1];
+    reg [16*8-1:0]  w2mem [0:2*64-1];
     reg [10*8-1:0]  w3mem [0:31];
-    reg [48*24-1:0] b1mem [0:1];
-    reg [32*24-1:0] b2mem [0:0];
+    reg [64*24-1:0] b1mem [0:0];
+    reg [16*24-1:0] b2mem [0:1];
     reg [10*24-1:0] b3mem [0:0];
 
     integer g1 [0:63];
@@ -92,11 +92,11 @@ module network_tb;
     integer g_label;
     integer seen_label [0:9];
 
-    reg [48*8-1:0] wd1;
-    reg [32*8-1:0] wd2;
+    reg [64*8-1:0] wd1;
+    reg [16*8-1:0] wd2;
     reg [10*8-1:0] wd3;
-    reg [48*24-1:0] bd1;
-    reg [32*24-1:0] bd2;
+    reg [64*24-1:0] bd1;
+    reg [16*24-1:0] bd2;
     reg [10*24-1:0] bd3;
     reg [7:0] tb8;
     reg [23:0] tb24;
@@ -123,24 +123,24 @@ module network_tb;
         integer n, j, acc;
         begin
             for (n = 0; n < 64; n = n + 1) begin
-                bd1 = b1mem[n/48];
-                tb24 = bd1[(n%48)*24 +: 24];
+                bd1 = b1mem[0];
+                tb24 = bd1[n*24 +: 24];
                 acc = $signed(tb24);
                 for (j = 0; j < 196; j = j + 1) begin
-                    wd1 = w1mem[(n/48)*196 + j];
-                    tb8 = wd1[(n%48)*8 +: 8];
+                    wd1 = w1mem[j];
+                    tb8 = wd1[n*8 +: 8];
                     acc = acc + px(img, j) * $signed(tb8);
                 end
                 g1[n] = satr(acc);
                 if (g1[n] < 0) g1[n] = 0;
             end
             for (n = 0; n < 32; n = n + 1) begin
-                bd2 = b2mem[0];
-                tb24 = bd2[n*24 +: 24];
+                bd2 = b2mem[n/16];
+                tb24 = bd2[(n%16)*24 +: 24];
                 acc = $signed(tb24);
                 for (j = 0; j < 64; j = j + 1) begin
-                    wd2 = w2mem[j];
-                    tb8 = wd2[n*8 +: 8];
+                    wd2 = w2mem[(n/16)*64 + j];
+                    tb8 = wd2[(n%16)*8 +: 8];
                     acc = acc + g1[j] * $signed(tb8);
                 end
                 g2[n] = satr(acc);
@@ -341,9 +341,9 @@ module network_tb;
         x_in1 = 0;
         for (ii = 0; ii < 10; ii = ii + 1) seen_label[ii] = 0;
         // per wave NUM_INPUTS+2 edges (start_n edge, accumulate, done detect),
-        // waves: L1 64 neurons / 48 -> 2, L2 1, L3 1
-        expected_lat[0] = 2 * (196 + 2);
-        expected_lat[1] = 1 * (64 + 2);
+        // waves: L1 64 neurons / 64 -> 1, L2 32/16 -> 2, L3 1
+        expected_lat[0] = 1 * (196 + 2);
+        expected_lat[1] = 2 * (64 + 2);
         expected_lat[2] = 1 * (32 + 2);
 
         $readmemh("network_tb_w1.hex", w1mem);
@@ -352,8 +352,8 @@ module network_tb;
         $readmemh("network_tb_b1.hex", b1mem);
         $readmemh("network_tb_b2.hex", b2mem);
         $readmemh("network_tb_b3.hex", b3mem);
-        if ((^w1mem[0]) === 1'bx || (^w2mem[63]) === 1'bx || (^w3mem[31]) === 1'bx ||
-            (^b1mem[1]) === 1'bx || (^b2mem[0]) === 1'bx || (^b3mem[0]) === 1'bx)
+        if ((^w1mem[0]) === 1'bx || (^w2mem[2*64-1]) === 1'bx || (^w3mem[31]) === 1'bx ||
+            (^b1mem[0]) === 1'bx || (^b2mem[1]) === 1'bx || (^b3mem[0]) === 1'bx)
             err("hex files not loaded");
 
         // images
