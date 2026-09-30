@@ -5,7 +5,7 @@
 // rst, start, x_in, w_in, b_in (ACC_WIDTH bias), num_inputs (runtime, sampled
 // every cycle, must be stable for the whole computation; <= MAX_INPUTS),
 // acc_out (ACC_WIDTH, acc + bias), done.
-// The bias is added after the last product. Requantization (sat_shift.v) and
+// The bias is added with the first product. Requantization (sat_shift.v) and
 // ReLU live in neuron_pool.v, since the shift is per layer.
 
 module neuron #(
@@ -24,14 +24,22 @@ module neuron #(
     output reg done
 );
     reg signed [ACC_WIDTH-1:0] acc;
-    reg signed [ACC_WIDTH-1:0] acc_b; 
     reg [$clog2(MAX_INPUTS+1)-1:0] counter;
-    assign acc_out = acc_b;
+    assign acc_out = acc;
 
-    // next-state values computed with blocking assignments into temporaries,
-    // registers themselves only updated with <= (no race with layer.v
-    // reading done on the same edge). Cycle timing is unchanged.
-    reg signed [ACC_WIDTH-1:0] acc_n;
+    // Two-stage MAC: the product is registered, then accumulated one cycle
+    // later, so the multiplier and the 24-bit adder each get a full clock
+    // (unpipelined, BRAM -> MULT9X9 -> adder -> adder failed on hardware
+    // above ~72 MHz, docs/build_log.md). done rises one cycle after the last
+    // product is issued, i.e. num_inputs + 1 cycles after start. The bias is
+    // folded into the accumulator: the first product is added to b_in instead
+    // of the old acc (no second adder behind the multiplier). acc holds its
+    // old value from start until the first product.
+    reg signed [2*DATA_WIDTH-1:0] prod;
+    reg issuing;                        // products still being issued
+    reg pv;                             // prod holds a product to accumulate
+    reg pfirst;                         // ... and it is the first one
+    reg plast;                          // ... and it is the last one
     reg [$clog2(MAX_INPUTS+1)-1:0] counter_n;
 
     always @(posedge clk) begin
@@ -39,21 +47,31 @@ module neuron #(
             acc <= 0;
             done <= 1;
             counter <= 0;
+            issuing <= 0;
+            pv <= 0;
+            pfirst <= 0;
+            plast <= 0;
         end
         else begin
+            pv <= 0;
             if (start==1) begin
-                acc <= 0;
                 done <= 0;
                 counter <= 0;
+                issuing <= 1;
             end
             else begin
-                if (done==0) begin
-                    acc_n = acc + x_in*w_in;
+                if (issuing==1) begin
                     counter_n = counter + 1;
-                    acc <= acc_n;
                     counter <= counter_n;
-                    acc_b <= acc_n + b_in;
-                    if (counter_n == num_inputs) done <= 1;
+                    prod <= x_in*w_in;
+                    pv <= 1;
+                    pfirst <= (counter == 0);
+                    plast <= (counter_n == num_inputs);
+                    if (counter_n == num_inputs) issuing <= 0;
+                end
+                if (pv==1) begin
+                    acc <= (pfirst ? b_in : acc) + prod;
+                    if (plast==1) done <= 1;
                 end
             end
         end

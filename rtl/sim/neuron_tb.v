@@ -68,6 +68,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 1");
@@ -102,6 +108,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 2");
@@ -138,6 +150,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 3");
@@ -172,6 +190,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 4");
@@ -206,6 +230,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 5");
@@ -241,6 +271,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
+        // two-stage MAC: the last product is still in the pipeline register
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==1) $display("FAIL");
         if(out !==expected) $display("FAIL");
         else $display("PASS 6");
