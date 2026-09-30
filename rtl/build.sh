@@ -28,6 +28,7 @@
 #               27e6*(FBDIV_SEL+1)/(IDIV_SEL+1), only used when USE_PLL=1.
 #               PFD=27e6/(IDIV_SEL+1) must be 3-500 MHz and
 #               VCO=CLK_HZ*ODIV_SEL must be 500-1250 MHz (clk_reset_gen.v).
+#   OUT         output dir (default build/fpga); set per run to build in parallel
 #   OSS_CAD     OSS CAD Suite location
 #
 # Toolchain workarounds (docs/build_log.md, 2026-09-25):
@@ -67,7 +68,7 @@ USE_PLL="${USE_PLL:-0}"
 PLL_IDIV_SEL="${PLL_IDIV_SEL:-2}"
 PLL_FBDIV_SEL="${PLL_FBDIV_SEL:-10}"
 PLL_ODIV_SEL="${PLL_ODIV_SEL:-8}"
-OUT="$ROOT/build/fpga"
+OUT="${OUT:-$ROOT/build/fpga}"
 CHIPDB="$ROOT/build/chipdb/chipdb-GW2A-18C.bin"
 CST="$ROOT/rtl/tangnano20k.cst"
 TOP=mnist_accelerator

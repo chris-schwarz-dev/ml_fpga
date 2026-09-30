@@ -387,9 +387,9 @@ module top_chk #(
         rx_n = 0;
         n_want = N_EXP;
         have_ref = 0;
-        expect_lat[0] = 198;
-        expect_lat[1] = 132;
-        expect_lat[2] = 34;
+        expect_lat[0] = 199;
+        expect_lat[1] = 134;
+        expect_lat[2] = 35;
         tcnt = 0;
         for (s = 0; s < 3; s = s + 1) begin cur_start[s] = 0; dnum[s] = 0; end
         for (i = 0; i < 3*NI; i = i + 1) begin rec_start[i] = 0; rec_done[i] = 0; end

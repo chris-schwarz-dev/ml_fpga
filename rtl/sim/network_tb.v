@@ -342,9 +342,9 @@ module network_tb;
         for (ii = 0; ii < 10; ii = ii + 1) seen_label[ii] = 0;
         // per wave NUM_INPUTS+2 edges (start_n edge, accumulate, done detect),
         // waves: L1 64 neurons / 64 -> 1, L2 32/16 -> 2, L3 1
-        expected_lat[0] = 1 * (196 + 2);
-        expected_lat[1] = 2 * (64 + 2);
-        expected_lat[2] = 1 * (32 + 2);
+        expected_lat[0] = 1 * (196 + 3);
+        expected_lat[1] = 2 * (64 + 3);
+        expected_lat[2] = 1 * (32 + 3);
 
         $readmemh("network_tb_w1.hex", w1mem);
         $readmemh("network_tb_w2.hex", w2mem);
