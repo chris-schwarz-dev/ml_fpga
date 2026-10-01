@@ -375,3 +375,291 @@ given that history.
 
 No RTL changes made yet for any of the above; M1 is the next concrete
 step whenever this resumes.
+
+**Update, 2026-10-01: M1 through M4 are done.** All four milestones above
+were implemented and hardware-verified (`build_log.md`: "v2 M1 neuron-pool
+consolidation" through "v2 M4 64-lane/16-lane", plus the cross-version
+hardware sweep). The shared-pool split landed as two pools rather than
+one (`neuron_pool.v`: 64-lane pool A for layer 1 only, 16-lane pool B for
+layers 2+3, `network.v`), not the single ~48-lane pool this section
+originally sketched — sized that way once M3/M4 showed layer 1 benefits
+from more lanes than layers 2/3 need. Best measured result: M4 @ 72 MHz,
+322,689 images/sec, passing hardware (`build_log.md` sweep table). §15
+picks up from here with a further brainstorm on throughput beyond v2.
+
+## 15. v3 brainstorm: how fast could this possibly go? (2026-10-01, not a decision)
+
+Prompted by comparing the FPGA path against the Arduino/CPU/GPU reference
+implementations and asking what the actual throughput ceiling is, and
+what keeping runtime weight-reload (§10) on the table actually costs.
+None of this is built; every claim below is either read directly off the
+current RTL/`build_log.md` or explicitly flagged as a hypothesis with a
+stated way to test it, per this doc's usual rule (intro, §6, §8, §14).
+
+### 15.1 Is BRAM read speed the current bottleneck?
+
+**No — the evidence points elsewhere.**
+
+- `weight_bram.v`'s read port is a single registered read (`rd_data <=
+  mem[rd_addr]`), and Gowin's BSRAM is rated at 0.31 ns clock-to-output
+  with the output register used (§8's datasheet table). At M4's passing
+  72 MHz (13.9 ns period) that leaves a large margin — BRAM is
+  comfortably fast enough for every clock this design has tried.
+- The real per-layer cost is architectural, not a memory speed limit:
+  `neuron.v` issues exactly one `x_in*w_in` product per clock for
+  `num_inputs` cycles (its own header: "one x_in*w_in product per clock…
+  for num_inputs cycles") — a layer with 196 inputs takes ~196 cycles
+  *regardless of how fast the BRAM backing it is*, because the
+  architecture is "1 MAC per lane per cycle," not "1 BRAM read per
+  cycle." Doubling BRAM bandwidth wouldn't shorten this; reading 2
+  inputs/cycle would need 2 MULT9X9 per lane instead — a different
+  architecture, not a faster memory.
+- The real, currently unresolved ceiling is the 72→81 MHz hardware cliff
+  from the M1–M4 sweep (`build_log.md`, "Hardware sweep v1 vs M1-M4"):
+  post-route STA reports 127–151 MHz Fmax for every build, but every
+  version fails somewhere in 72–81 MHz on real silicon, and the gap is
+  explicitly un-root-caused there ("Only one seed per point... may be
+  placement luck rather than a real ceiling difference"). That gap — not
+  BRAM throughput — is the open question worth chasing before investing
+  in anything below, since it could invalidate Fmax assumptions for
+  whatever comes next too.
+
+Worth testing if this becomes a real blocker: isolate the
+`w_rd_addr`→`w_word` path specifically (an on-chip capture, or
+deliberately clocking only the BRAM read path at increasing frequency)
+to see whether BRAM, rather than the MAC/mux path, is where the 81 MHz
+failure actually originates. Not done yet.
+
+### 15.2 Hardcoded weights vs. runtime weight-reload — what it actually costs today
+
+Worth being precise here, because the current design already answers
+half the question: **v1 through M4 have zero weight-rewrite overhead
+today.** `weight_bram.v`'s write port exists (`we`/`wr_addr`/`wr_data`)
+but is tied to `1'b0` in every `layer_ctrl.v` instantiation — "reserved
+for UART weight reload" per its own header, never driven. Nothing about
+today's throughput (322,689 img/s @ 72 MHz, M4) pays any tax for a reload
+capability that doesn't exist yet. There's no "drop the requirement"
+step to take — the requirement was never implemented.
+
+The real fork is forward-looking:
+
+| Path | What it unlocks | What it costs |
+|---|---|---|
+| **A. Keep weights in BRAM, add real UART/SPI reload (§10)** | Runtime recalibration without re-synthesizing; current architecture unchanged | Nothing on steady-state throughput (reload is paused/out-of-band) — only adds reload-time latency, amortized over however many inferences happen between recalibrations. Needs the addressing/load-protocol work §10 already scopes. |
+| **B. Bake weights in as Verilog constants, not BRAM contents** | `x_in * w_in` becomes `x_in * <constant>`, which Yosys/ABC collapse into a shift-add network instead of a MULT9X9+BRAM-read, freeing every hard multiplier and all weight BSRAM — the lever behind §15.3/§15.4 | Permanently gives up runtime reload — any weight change needs a new synthesis + reprogram, the same tradeoff v1's original BRAM `$readmemh` decision already made (§4), just one notch more fixed |
+
+So "absolute fastest" and "fastest with weight-reload" aren't two points
+on one curve so much as two different architectures: A is today's
+architecture plus a reload path bolted on (cheap, no steady-state cost);
+B is a different datapath (constants instead of memory) trading reload
+away for a shot at much higher throughput via §15.3/§15.4. §15.7 compares
+them on that basis.
+
+### 15.3 Fully unrolling layers 2 and 3
+
+Layer 1 dominates MAC count (196×64 = 12,544) versus layer 2 (64×32 =
+2,048) and layer 3 (32×10 = 320) — layer 1 alone is ~84% of total MACs.
+Unrolling the smaller two into one constant-multiply (§15.2.B) per
+weight, computed in parallel in a single cycle or a short pipeline,
+removes their serial cost entirely — they'd stop being
+`NUM_INPUTS`-cycle loops and become combinational (or 1-2 cycle
+pipelined) blocks.
+
+Hard-multiplier path (if weights stayed in BRAM/runtime and this just
+meant "more lanes"): the design has 96 MULT9X9 total (48 physical 18×18
+DSPs, each split for 8-bit operands — the `90/96` and `80/96` usage
+figures already in §14/`build_log.md` use this count). Fully unrolling
+layer 2 (2,048 multiplies) or layer 1 (12,544) this way is nowhere close
+to feasible. Even layer 3 alone (320) is 3.3x over budget. **Full unroll
+of any of these layers is only feasible via constant-weight shift-add
+logic (§15.4), not more hard multipliers.**
+
+Constant-multiply path: unmeasured — needs an actual synthesis run. An
+8-bit × 8-bit constant multiply typically costs on the order of a
+handful of LUTs depending on the constant's bit pattern, which suggests
+layer 3's 320 weights are cheap (likely low thousands of LUT4, affordable
+against the 20,736 budget), layer 2's 2,048 weights are a much bigger
+bite (could be a large fraction of the whole budget), and layer 1's
+12,544 is very likely infeasible to fully unroll this way at all. **This
+is a hypothesis, not a measurement — the actual test is synthesizing one
+unrolled, constant-weight layer 3 in isolation and reading Yosys's
+utilization report**, the same empirical discipline §13/§14 already use
+elsewhere in this doc.
+
+### 15.4 Shift-based multiplication
+
+The same idea as §15.2.B and §15.3's constant path, stated as a hardware
+technique: when a weight is a compile-time constant rather than a BRAM
+value, `x * w` for constant `w` is not a general multiply — Yosys/ABC
+already turn constant multiplication into a shift-and-add network
+automatically (standard constant-coefficient multiplier synthesis), with
+no RTL change beyond making the weight a Verilog literal instead of a
+`rd_data` wire. That's a compiler-script change (emit one `assign
+prod_i = x_in * 8'sd<weight>;` line per weight instead of a `.hex`
+file), not new multiplier RTL.
+
+A further, deliberate restriction — weights constrained to powers of two,
+or ternary {-1, 0, +1} — shrinks this further: a power-of-two weight
+multiply is a pure wire shift (zero LUTs for the "multiply" itself, just
+an adder-tree input), and a ternary weight multiply is a 2:1 mux (pass,
+negate, or zero `x_in`) — both cheaper than even a shift-add network for
+an arbitrary 8-bit constant. That's a training-time constraint, though
+(the model has to learn power-of-two or ternary weights via a
+quantization-aware rounding rule) — §15.5 covers the accuracy side of
+restricting weights this aggressively.
+
+### 15.5 INT4 and binary weights — accuracy, framed as an open experiment
+
+No INT4 or binary/ternary scaffolding exists yet in `quantize.py`
+(confirmed — it hardcodes 8-bit symmetric PTQ: `np.clip(np.round(w /
+s_w), -128, 127)`, `b_lim` sized off ±128). Extending it to lower
+bit-widths is new Python work, not something to assume already covered.
+
+What's known vs. what isn't:
+
+- The project's own INT8 result (fp32 97.14% → INT8 97.17%, §6/README)
+  shows this network has real headroom at 8 bits — PTQ cost essentially
+  nothing.
+- **INT4 via naive PTQ** (same symmetric-clip-and-round scheme, `±7`
+  instead of `±127`): plausible small-to-moderate accuracy loss, likely
+  still usable for MNIST given how overparameterized this MLP is for the
+  task, but *not measured* — 4 bits is a big enough step down that naive
+  PTQ (no calibration beyond the existing shift search) could behave
+  differently than INT8's near-zero-loss case, especially with a
+  per-tensor scale clipping more of the weight distribution.
+- **Binary (±1) or ternary ({-1,0,1}) weights via naive post-training
+  conversion of the existing fp32/INT8-trained model**: likely to perform
+  badly — binarization this aggressive is normally a *training-time*
+  technique (BinaryConnect/XNOR-Net-style methods report ~98%+ on MNIST,
+  but only when the network is trained with a binarization-aware rule,
+  typically `sign()` in the forward pass with a straight-through-estimator
+  gradient in the backward pass). Converting an already-trained model to
+  binary weights post-hoc, with no retraining, is a weaker claim — expect
+  a real accuracy hit, size unknown without testing.
+- **The actual test**: extend `quantize.py` with an INT4 variant (cheap —
+  same code path, different clip bound and bit width) and a
+  binary/ternary variant that requires retraining (`train.py` with a
+  fake-quant/STE weight constraint during training, not just a post-hoc
+  clip), then run both through the existing `reference.py`/accuracy
+  pipeline before writing any RTL. Pure Python-side experiment — no FPGA
+  time needed to get the first, most important number: does accuracy
+  survive at all.
+
+**What binary weights would unlock in hardware, if accuracy holds:** a
+binary-weight MAC is `x_in` XNOR'd with the weight bit then summed
+(popcount) — no multiplier at all, the cheapest possible per-weight
+hardware, cheaper even than a shift. Combined with §15.4's constant-weight
+idea, a binary-weight layer could plausibly be fully unrolled as a
+popcount tree even at layer-1 scale (12,544 single-bit weights is a very
+different LUT budget than 12,544 8-bit constant multiplies) — the one
+path that could plausibly make *full* model parallelization (every
+layer, every neuron, in one pass) fit the 20,736 LUT4 budget. It's also
+the path with the least certain accuracy story, so it stays last in
+priority until §15.5's Python-side experiment reports a number.
+**Tested and found false for full-network unroll — see §15.5.1.**
+
+### 15.5.1 Measured: binary-weight full unroll resource cost — hypothesis falsified (2026-10-01)
+
+Built `sum_tree.v`/`binary_neuron.v`/`binary_layer.v`/`binary_network.v`
+(conditional-negate MAC instead of XNOR+popcount, functionally
+equivalent for ±1 weights; fully unrolled, 3-stage pipelined, 1
+image/clock). Simulation confirms it works architecturally: 2-cycle
+latency, new correct label every clock, `binary_network_tb.v` ALL PASS
+(`build_log.md`, 2026-10-01 entry).
+
+Synthesis (`synth_gowin -run :map_luts; abc -lut 4:8`, oss-cad-suite
+Yosys) of just a layer-3-sized (32→10, the *cheapest* of the three)
+fully-unrolled instance measured **5,091 LUT4-equivalents, 878 ALU
+cells, 0 BSRAM** — already 25% of the whole chip's 20,736-LUT4 budget
+for the smallest layer alone. A controlled comparison spliced the same
+weights in as true Verilog elaboration-time constants instead of a
+`$readmemb`-loaded `reg` array (to isolate whether constant folding was
+the problem) and got **7,533 LUT4 — worse**, not better. So the cost
+isn't a constant-folding failure; it's that every one of the
+196×64+64×32+32×10 = 14,912 weighted terms in this network needs real
+per-term conditional-negate-and-add logic once nothing is
+time-multiplexed, constant weights or not. Extrapolating layer 3's
+measured per-term LUT cost by term count (not independently synthesized
+for layers 1/2) puts the full network around 237,000 LUT4, ~11.4x the
+Tang Nano 20K's entire budget — a full attempt at the real 3-layer
+geometry also empirically ballooned past 680,000 pre-optimization cells
+and was killed without finishing, consistent with that extrapolation.
+
+**Conclusion: full combinational unroll of the whole network is not
+resource-feasible on this FPGA, even with binary weights removing every
+hard multiplier (0 MULT9X9 used, vs. 80-90 in the serial/wave
+architecture).** The binary-weight RTL above is correct and kept as a
+standalone, simulation-verified reference (not wired into
+`mnist_accelerator.v`) — but "absolute fastest" on this chip still means
+*some* time-multiplexing (partial unroll, §15.6's first bullet, or the
+existing v2 M-series pool architecture), not a single-cycle fully
+unrolled network. Real MNIST accuracy of binarized weights (§15.5) was
+not measured — no trained/binarized checkpoint exists — this finding is
+about resource cost only, independent of accuracy.
+
+### 15.6 Other things worth testing
+
+- **Partial unroll as a middle ground**: instead of fully unrolling layer
+  2 (32-wide) or layer 3 (10-wide), widen the existing shared-pool lane
+  count (64 for pool A, 16 for pool B today) using the ~16 free MULT9X9
+  (80/96 used) — a cheap, incremental step that doesn't need the
+  constant-weight rework at all, and shows up directly in the existing
+  hardware-sweep methodology (`build_log.md`'s sweep table).
+- **Root-causing the 72→81 MHz hardware cliff** (§15.1) before investing
+  in any of the above — if it's a real timing issue rather than placement
+  luck, a fully-unrolled constant-weight design could hit a *different*
+  ceiling for unrelated reasons (e.g. wide adder-tree fan-in instead of
+  BSRAM/mux paths), and 72 MHz wouldn't transfer as a baseline assumption
+  anyway.
+- **Measuring the Arduino/CPU/GPU reference points on the same metric**
+  (images/sec, and energy/image if feasible) — "how fast could the FPGA
+  go" is more useful stated relative to what the other three
+  implementations already achieve; `tools/cpu_int8_benchmark.cpp`,
+  `tools/gpu_int8_benchmark.cu`, and `arduino/mnist_uno/mnist_uno.ino`
+  exist but (per `todo.md`, possibly stale) hadn't been run as of its
+  last update — running them gives the comparison a denominator worth
+  having.
+- **Power/energy-per-inference**, if current-sense measurement is
+  feasible on this setup — a fully-parallel design trades LUT count for
+  cycle count, which could plausibly *increase* energy per inference even
+  while decreasing latency (more switching logic active per cycle) —
+  worth knowing before calling an unrolled design strictly "better."
+- **Accuracy-vs-throughput as one combined sweep**, not two separate
+  questions — report accuracy *and* images/sec for INT8 (today), INT4,
+  and binary/ternary side by side, since a throughput win that costs
+  several accuracy points is a different decision than one that costs
+  none.
+
+### 15.7 Comparison plan: absolute-fastest vs. fastest-with-weight-reload
+
+Following §12's existing rigor ladder (simulated cycles → real Fmax →
+on-chip counter → scope), extended to two architectures instead of two
+UART configurations:
+
+| Configuration | Architecture | Weight reload | Status |
+|---|---|---|---|
+| **Fastest-with-reload** | Today's BRAM-backed, shared-pool architecture (M4) + §10's UART (or SPI, §15.8) reload path added | Yes, paused/out-of-band | No-reload case known today (322,689 img/s @ 72 MHz, M4); re-measure once reload is added to confirm it doesn't regress steady-state throughput (§15.2 argues it shouldn't, since the write port is already wired-but-idle) |
+| **Absolute fastest** | Constant-weight (§15.2.B), fully or partially unrolled layers 2/3 at minimum (§15.3), lower-precision weights if §15.5's accuracy check passes (§15.4/§15.5) | No — any weight change needs re-synthesis | **Full unroll measured infeasible (§15.5.1, 2026-10-01): binary-weight layer 3 alone = 5,091 LUT4, ~25% of chip budget; full network extrapolates to ~11.4x the LUT4 budget.** "Absolute fastest" now means partial unroll / wider pools (§15.6), not full unroll. |
+
+Measure both the same way §12 already does (simulated cycles → nextpnr's
+actual Fmax for *that specific* design, not reused from M4 → on-chip
+counter → scope) — §15.1/§15.6 both note that a redesigned datapath's
+critical path and achievable Fmax aren't safe to assume from M4's
+numbers.
+
+### 15.8 SPI vs. UART for the weight-reload path (§10 addendum)
+
+If/when §10's reload path gets built, SPI is worth considering instead
+of UART:
+
+| | UART | SPI |
+|---|---|---|
+| Throughput | Bit-rate limited by baud (the existing link runs well under 1 Mbit/s class rates) | Clocked, full-duplex, typically MHz-rate — materially faster bulk transfer for a whole weight set |
+| Existing infrastructure | Already used for test vectors (§4) and results (§12) — reusing it for reload needs no new pins/IP | Not currently wired on this board's `.cst` (no SPI pins assigned) — needs new pin planning and a simple SPI slave/master block, net-new RTL |
+| When it matters | Reload is already out-of-band/paused per §15.2 — its speed doesn't affect steady-state throughput at all, only how long a recalibration pause takes | Only if recalibration needs to happen often enough that UART's transfer time becomes the dominant cost (frequent online updates rather than occasional offline retraining pushes) |
+
+Given reload is explicitly out-of-band (§15.2, §10), UART's lower
+throughput is unlikely to matter unless recalibration frequency turns out
+to be high — not worth building until §10 itself is prioritized, but
+worth keeping in mind as a drop-in replacement for the link layer
+specifically, not the addressing/protocol logic around it.
