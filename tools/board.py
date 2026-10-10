@@ -71,9 +71,9 @@ def report(flags: int, recs, golden: list[int] | None, first: int = 0) -> int:
     return bad
 
 
-def open_port(port: str, timeout: float):
+def open_port(port: str, timeout: float, baud: int = 115200):
     import serial  # pyserial; imported here so selftest works without it
-    s = serial.Serial(port, 115200, timeout=timeout)
+    s = serial.Serial(port, baud, timeout=timeout)
     s.reset_input_buffer()
     return s
 
@@ -89,7 +89,7 @@ def cmd_batch(a) -> int:
     global CLK_HZ
     CLK_HZ = round(a.clk_mhz * 1e6)
     golden = read_hex(a.labels) if a.labels else None
-    with open_port(a.port, a.timeout) as s:
+    with open_port(a.port, a.timeout, a.baud) as s:
         s.write(b"R")
         flags, recs = parse_dump(read_exact(s, dump_len(a.num_images)), a.num_images)
     bad = report(flags, recs, golden)
@@ -113,7 +113,7 @@ def cmd_stream(a) -> int:
     n = len(px) // NUM_INPUTS
     golden = read_hex(a.labels) if a.labels else None
     bad, rtts = 0, []
-    with open_port(a.port, a.timeout) as s:
+    with open_port(a.port, a.timeout, a.baud) as s:
         for i in range(n):
             frame = b"I" + bytes(px[i * NUM_INPUTS:(i + 1) * NUM_INPUTS])
             t0 = time.perf_counter()
@@ -148,6 +148,9 @@ def main() -> int:
         q.add_argument("--port", required=True)
         q.add_argument("--labels", help="golden labels .hex, one per line")
         q.add_argument("--timeout", type=float, default=2.0)
+        q.add_argument("--baud", type=int, default=115200,
+                       help="host baud (set to f_MHz*1e6/CLKS_PER_BIT when a bitstream was "
+                            "re-clocked with tools/repll.sh; default 115200)")
         if name == "batch":
             q.add_argument("--clk-mhz", type=float, default=27.0,
                            help="chip clock the bitstream was built for (default 27)")

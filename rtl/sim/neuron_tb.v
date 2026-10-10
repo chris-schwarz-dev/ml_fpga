@@ -68,7 +68,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;
@@ -108,7 +113,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;
@@ -150,7 +160,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;
@@ -190,7 +205,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;
@@ -230,7 +250,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;
@@ -271,7 +296,12 @@ module neuron_tb#(
             clk = 0;
             #1;
         end
-        // two-stage MAC: the last product is still in the pipeline register
+        // pipelined MAC: the last product is still in the multiplier/accumulate stages
+        if(done!==0) $display("FAIL");
+        clk = 1;
+        #1;
+        clk = 0;
+        #1;
         if(done!==0) $display("FAIL");
         clk = 1;
         #1;

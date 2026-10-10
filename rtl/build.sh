@@ -107,7 +107,7 @@ EOF
 
 SRCS=""
 for m in mnist_accelerator cmd_ctrl clk_reset_gen uart_rx uart_tx sequencer \
-         image_bram weight_bram network layer_ctrl neuron_pool neuron sat_shift relu argmax \
+         image_bram weight_bram network layer_ctrl neuron_pool neuron mult_reg sat_shift relu argmax \
          cycle_counter result_buffer dump_ctrl; do
     SRCS="$SRCS $(win "$ROOT/rtl/src/$m.v")"
 done
