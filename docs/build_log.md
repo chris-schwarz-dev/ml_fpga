@@ -663,3 +663,74 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
   | M4 | 202 | 121,008 | 242,017 | 282,353 | 322,689 | FAIL 2-3/8 |
 
   Best passing: M4 @ 72 MHz = 322,689 images/s = 6.0x v1@27 and 2.3x v1@72 (its own best). Post-route STA Fmax was 127-151 MHz for every build, so STA does not predict the failures. M1/M2 fail already at 72 MHz (bracket 63-72 MHz); M3/M4 hold 72 and fail at 81. Only one seed per point; 72 MHz being a pass for M3/M4 but a fail for M1/M2 may be placement luck rather than a real ceiling difference. Board left with M4 @ 72 MHz.
+
+## 2026-10-03 — PLL build at 99 MHz, trained model, seeds 1–3
+
+- **Problem**: `MODEL_DIR=rtl/generated USE_PLL=1 FREQ=99` fails timing on
+  all three seeds: post-route Fmax **92.64** (seed 1), **90.87** (seed 2),
+  **96.23 MHz** (seed 3) vs. 99 MHz target. nextpnr exits with an error, so
+  no bitstream was packed or programmed.
+- **Cause**: design simply does not reach 99 MHz unpipelined (consistent
+  with the 94–98 MHz seen at 27 MHz target on the trained model).
+  Critical path not yet inspected.
+- **Change**: `rtl/build.sh` — new `USE_PLL` and `OUT` env vars (OUT must
+  be absolute; the yosys step runs from HEX_DIR). Base commit 8b64d41.
+- **Result**: seed 1 utilization LUT4 15,923 (76%), ALU 9,658, DFF 5,452,
+  BSRAM 29, MULT9X9 90. 99 MHz not met; next: pipelining (design.md §8) or
+  a PLL target of ~80–90 MHz.
+
+## 2026-10-03 — PLL 81 MHz build: timing passes, board gives 4/8 labels
+
+- **Problem**: `MODEL_DIR=rtl/generated USE_PLL=1 PLL_FBDIV_SEL=8 FREQ=81
+  SEED=1` (27*9/3 = 81 MHz, VCO 648 MHz) meets timing (Fmax **92.17 MHz**,
+  PASS at 81) but on the board `tools/board.py batch --port COM4
+  --num-images 8 --labels rtl/generated/labels.hex` gives **4/8** (images
+  1, 3, 4, 6 wrong: 3, 2, 7, 2 vs golden 1, 3, 4, 6). Cycle counts
+  deterministic 398/68/36 = 504; UART works. Repeated run: same 4/8.
+  Utilization LUT4 15,939 (76%), ALU 9,658, DFF 5,452, BSRAM 29, MULT9X9 90.
+- **Cause**: unconfirmed. The apicula#544 patch is present in the install,
+  and the same trained design at 27 MHz (seed 1) passed 8/8 on 2026-09-27.
+  Candidates: (a) a different placement hitting another toolchain bug
+  (apicula#541 seed-dependent miscompute); (b) the PLL output not actually
+  81 MHz or unstable; (c) a real timing failure the nextpnr report misses.
+- **Change**: `rtl/build.sh` — `USE_PLL`, `PLL_FBDIV_SEL`, `OUT` options.
+  `tools/board.py` still converts cycles at a fixed 27 MHz (`CLK_HZ`), so its
+  microsecond figures are wrong for PLL builds.
+- **Result**: no working PLL bitstream yet. Next: rebuild with USE_PLL=0 via
+  the new script (expect 8/8), and PLL at 81 MHz with seed 2.
+
+## 2026-10-10 — Stale `rtl/generated`, then the real silicon ceiling of v2 M4
+
+- **Problem**: HEAD 3871a2c (v2 M4, two-stage MAC) built with
+  `MODEL_DIR=rtl/generated` at 72 MHz gave 4-5/8 wrong labels on the board,
+  deterministic, cycles correct (201/136/37, period 203).
+- **Cause**: `rtl/generated/` (gitignored) was still the v1 layout
+  (waves of 48/32). v2 expects 64/16/10, `rtl_hex.GEOMETRY` already says so.
+  Confirmed: `run_tests.sh trained` failed before and passed after
+  `PYTHONPATH=src python -m mnist_fpga.compile` (run in `python/`).
+- **Change**: regenerated `rtl/generated`; `tools/hw_try.sh` (build, program,
+  check in one go), `tools/repll.sh` + `tools/try_re.sh` (rewrite the rPLL
+  dividers in a finished `pnr.json`, repack in ~1 min, same placement),
+  `tools/board.py --baud` (the design's UART divisor stays at the build's
+  value, so the host baud scales with the clock).
+- **Result**: M4 trained, seed 1, built for 72 MHz (STA Fmax 135.85, LUT4
+  14,223, MULT9X9 80): 8/8 correct, 320,713 images/s batch figure. The same
+  placement re-clocked: 81 MHz 8/8 (360,802/s), 90 MHz 8/8 (400,891/s),
+  99 MHz 2/8, 108 MHz 0/8, 117 MHz 1/8, 126 MHz 0/8, 135 MHz no reply.
+  Real ceiling of this placement 90-99 MHz vs STA 136 MHz.
+
+## 2026-10-10 — Registered MULT9X9 (mult_reg.v): ceiling 90 -> 99 MHz
+
+- **Problem**: unregistered multiplier path fails on hardware above ~90-99 MHz
+  while nextpnr STA says 136 MHz (it does not model the MULT9X9 delay).
+- **Cause**: unconfirmed for the failing path itself; hypothesis was the
+  combinational BSRAM -> MULT9X9 -> `prod` path. Moving it behind the
+  multiplier's own AREG/BREG/OUT_REG raised the ceiling, which supports it.
+- **Change**: `rtl/src/mult_reg.v` (new, MULT9X9 with AREG/BREG/OUT_REG, sim
+  model without SYNTHESIS), `neuron.v` (+1 pipeline stage, wave = inputs+4
+  cycles), `neuron_tb.v`/`network_tb.v` latencies, build.sh/run_tests.sh file lists.
+- **Result**: 18/18 benches pass. Seed 1, built for 72 MHz: STA 142.01 MHz,
+  LUT4 14,149, DFF 4,606, BSRAM 29, MULT9X9 80; cycles/layer 202/138/38,
+  period 204. Hardware (re-clocked, same placement): 72 MHz 8/8; 99 MHz 8/8
+  (438,296 images/s); 117 MHz 3/8; 135 MHz 1/8. Negative weights correct, so
+  the apicula#544 patch still holds with the registered form.

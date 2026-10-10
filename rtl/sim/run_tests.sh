@@ -22,12 +22,12 @@ S=../src
 declare -A FILES=(
   [relu]="$S/relu.v"
   [sat_shift]="$S/sat_shift.v"
-  [neuron]="$S/neuron.v $S/sat_shift.v"
+  [neuron]="$S/neuron.v $S/mult_reg.v $S/sat_shift.v"
   [weight_bram]="$S/weight_bram.v"
   [image_bram]="$S/image_bram.v $S/weight_bram.v"
-  [layer]="$S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/sat_shift.v $S/relu.v $S/weight_bram.v"
+  [layer]="$S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/mult_reg.v $S/sat_shift.v $S/relu.v $S/weight_bram.v"
   [argmax]="$S/argmax.v"
-  [network]="$S/network.v $S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/sat_shift.v $S/relu.v $S/weight_bram.v $S/argmax.v"
+  [network]="$S/network.v $S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/mult_reg.v $S/sat_shift.v $S/relu.v $S/weight_bram.v $S/argmax.v"
   [uart_tx]="$S/uart_tx.v"
   [uart_rx]="$S/uart_rx.v $S/uart_tx.v"
   [cycle_counter]="$S/cycle_counter.v"
@@ -36,7 +36,7 @@ declare -A FILES=(
   [dump_ctrl]="$S/dump_ctrl.v $S/uart_tx.v"
   [cmd_ctrl]="$S/cmd_ctrl.v"
   [clk_reset_gen]="$S/clk_reset_gen.v"
-  [top]="$S/mnist_accelerator.v $S/cmd_ctrl.v $S/clk_reset_gen.v $S/uart_rx.v $S/uart_tx.v $S/sequencer.v $S/image_bram.v $S/weight_bram.v $S/network.v $S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/sat_shift.v $S/relu.v $S/argmax.v $S/cycle_counter.v $S/result_buffer.v $S/dump_ctrl.v"
+  [top]="$S/mnist_accelerator.v $S/cmd_ctrl.v $S/clk_reset_gen.v $S/uart_rx.v $S/uart_tx.v $S/sequencer.v $S/image_bram.v $S/weight_bram.v $S/network.v $S/layer_ctrl.v $S/neuron_pool.v $S/neuron.v $S/mult_reg.v $S/sat_shift.v $S/relu.v $S/argmax.v $S/cycle_counter.v $S/result_buffer.v $S/dump_ctrl.v"
 )
 ORDER="relu sat_shift neuron weight_bram image_bram layer argmax network uart_tx uart_rx cycle_counter result_buffer sequencer dump_ctrl cmd_ctrl clk_reset_gen top"
 
