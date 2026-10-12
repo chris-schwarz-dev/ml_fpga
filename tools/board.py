@@ -122,7 +122,7 @@ def cmd_stream(a) -> int:
             rtts.append(time.perf_counter() - t0)
             flags, recs = parse_dump(reply, 1)
             bad += report(flags, recs, golden, first=i)
-    wire = (1 + NUM_INPUTS + dump_len(1)) * 10 / 115200
+    wire = (1 + NUM_INPUTS + dump_len(1)) * 10 / a.baud
     print(f"round trip: mean {statistics.mean(rtts) * 1e3:.2f} ms, "
           f"min {min(rtts) * 1e3:.2f} ms, max {max(rtts) * 1e3:.2f} ms "
           f"(UART wire time alone {wire * 1e3:.2f} ms)")
