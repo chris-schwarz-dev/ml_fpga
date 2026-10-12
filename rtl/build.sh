@@ -28,6 +28,7 @@
 #               27e6*(FBDIV_SEL+1)/(IDIV_SEL+1), only used when USE_PLL=1.
 #               PFD=27e6/(IDIV_SEL+1) must be 3-500 MHz and
 #               VCO=CLK_HZ*ODIV_SEL must be 500-1250 MHz (clk_reset_gen.v).
+#   BAUD        UART baud rate (default 115200); CLKS_PER_BIT derives from it
 #   OUT         output dir (default build/fpga); set per run to build in parallel
 #   OSS_CAD     OSS CAD Suite location
 #
@@ -65,6 +66,7 @@ NUM_IMAGES="${NUM_IMAGES:-8}"
 SEED="${SEED:-1}"
 FREQ="${FREQ:-27}"
 USE_PLL="${USE_PLL:-0}"
+BAUD="${BAUD:-115200}"
 PLL_IDIV_SEL="${PLL_IDIV_SEL:-2}"
 PLL_FBDIV_SEL="${PLL_FBDIV_SEL:-10}"
 PLL_ODIV_SEL="${PLL_ODIV_SEL:-8}"
@@ -96,7 +98,7 @@ module top_wrap (
         .WEIGHT_FILE2("$W2_HEX"), .BIAS_FILE2("$B2_HEX"),
         .WEIGHT_FILE3("$W3_HEX"), .BIAS_FILE3("$B3_HEX"),
         .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3),
-        .USE_PLL($USE_PLL), .PLL_IDIV_SEL($PLL_IDIV_SEL),
+        .BAUD($BAUD), .USE_PLL($USE_PLL), .PLL_IDIV_SEL($PLL_IDIV_SEL),
         .PLL_FBDIV_SEL($PLL_FBDIV_SEL), .PLL_ODIV_SEL($PLL_ODIV_SEL)
     ) u (
         .clk27(clk27), .rst_btn(rst_btn),
