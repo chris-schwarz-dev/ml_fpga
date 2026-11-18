@@ -24,3 +24,6 @@ rtl/generated/
 
 # editor/OS
 .DS_Store
+
+# build artifacts
+*.obj
