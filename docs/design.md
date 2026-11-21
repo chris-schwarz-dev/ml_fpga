@@ -105,6 +105,8 @@ A network this small has enough headroom that calibrated PTQ (INT8 weights/activ
 
 Fixed-point convention: Q-format (Qm.n) fixed point throughout; a multiply produces Q(2m).(2n), renormalized with an arithmetic right shift (`>>>`, since values are signed); saturate on accumulation rather than truncate/wrap, to avoid silent overflow corrupting a classification.
 
+*As built (2026-11):* the accumulator in `neuron.v` is a plain wrapping 24-bit register, and saturation happens once, in `sat_shift.v`, when the shifted sum is narrowed to INT8. Overflow of the accumulator is excluded at compile time instead: the compiler asserts the worst case `max|b| + inputs * 127 * 128 < 2^23` for every layer (activations are 0..127 after ReLU, |w| <= 128; layer 1: 3.19 M < 8.39 M), so the 24-bit sum cannot wrap (`mnist_fpga/compile.py`, `ACC_BITS`).
+
 Activation function hardware cost — a real design axis, not a detail:
 
 | Activation | Hardware cost | Notes |

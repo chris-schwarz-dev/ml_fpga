@@ -21,6 +21,7 @@
 #   FREQ        nextpnr target clock in MHz (default 27, or 99 with USE_PLL=1
 #               -- FREQ is nextpnr's target, it doesn't derive CLK_HZ itself,
 #               so set both together)
+#   SCOPE_OUT   1 to put scope signals on led[5:3] (image start/done toggles, clk/32); default 0
 #   USE_PLL     1 to clock mnist_accelerator from the rPLL (99 MHz) instead of
 #               the raw 27 MHz oscillator (default 0); see clk_reset_gen.v
 #   PLL_IDIV_SEL/PLL_FBDIV_SEL/PLL_ODIV_SEL
@@ -55,6 +56,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ -n "${MODEL_DIR:-}" ]; then
     set -a; . "$MODEL_DIR/model.env"; set +a
     HEX_DIR="$MODEL_DIR"
+    # stale compiled model = wrong labels on the board, nothing fails earlier (build_log 2026-10-10)
+    python "$ROOT/tools/check_geometry.py" "$MODEL_DIR" "$ROOT/rtl/src/network.v" || exit 1
 fi
 HEX_DIR="$(cd "${HEX_DIR:-$ROOT/rtl/sim}" && pwd)"
 IMAGE_HEX="${IMAGE_HEX:-top_tb_img8.hex}"
@@ -66,6 +69,7 @@ NUM_IMAGES="${NUM_IMAGES:-8}"
 SEED="${SEED:-1}"
 FREQ="${FREQ:-27}"
 USE_PLL="${USE_PLL:-0}"
+SCOPE_OUT="${SCOPE_OUT:-0}"     # 1: led[5:3] carry scope signals (docs/scope_plan.md)
 BAUD="${BAUD:-115200}"
 PLL_IDIV_SEL="${PLL_IDIV_SEL:-2}"
 PLL_FBDIV_SEL="${PLL_FBDIV_SEL:-10}"
@@ -97,7 +101,7 @@ module top_wrap (
         .WEIGHT_FILE1("$W1_HEX"), .BIAS_FILE1("$B1_HEX"),
         .WEIGHT_FILE2("$W2_HEX"), .BIAS_FILE2("$B2_HEX"),
         .WEIGHT_FILE3("$W3_HEX"), .BIAS_FILE3("$B3_HEX"),
-        .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3),
+        .SHIFT1($SHIFT1), .SHIFT2($SHIFT2), .SHIFT3($SHIFT3), .SCOPE_OUT($SCOPE_OUT),
         .BAUD($BAUD), .USE_PLL($USE_PLL), .PLL_IDIV_SEL($PLL_IDIV_SEL),
         .PLL_FBDIV_SEL($PLL_FBDIV_SEL), .PLL_ODIV_SEL($PLL_ODIV_SEL)
     ) u (

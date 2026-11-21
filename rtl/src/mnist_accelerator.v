@@ -34,6 +34,10 @@
 //
 // LEDs (active low): led[0] run in progress, led[1] dump in progress,
 // led[2] result buffer overflow, led[5:3] off.
+// SCOPE_OUT = 1 (docs/scope_plan.md): led[5:3] carry scope signals instead (still active low, so the
+// scope sees them inverted): led[3] toggles when an image starts layer 1, led[4] toggles when an image's
+// last layer finishes, led[5] is clk / 32 (frequency reference). Together with led[0] (the whole run) they
+// give per-image latency, image period and batch time on a scope. Default 0: nothing changes.
 
 module mnist_accelerator #(
     parameter NUM_IMAGES = 50,
@@ -60,7 +64,8 @@ module mnist_accelerator #(
     parameter BIAS_FILE3 = "",
     parameter SHIFT1 = 12,                  // per-layer shifts, see network.v
     parameter SHIFT2 = 12,
-    parameter SHIFT3 = 12
+    parameter SHIFT3 = 12,
+    parameter SCOPE_OUT = 0                 // 1: led[5:3] carry scope signals (see the header comment)
 )
 (
     input wire clk27,
@@ -195,6 +200,21 @@ module mnist_accelerator #(
         .tx_busy(tx_busy), .tx(uart_tx_pin)
     );
 
-    assign led = ~{3'b000, |ovf, dump_busy, seq_busy};
+    reg       img_start_tog, img_done_tog;
+    reg [4:0] clk_div;
+    always @(posedge clk) begin
+        if (rst) begin
+            img_start_tog <= 0;
+            img_done_tog <= 0;
+            clk_div <= 0;
+        end
+        else begin
+            clk_div <= clk_div + 1'b1;
+            if (l_start[0])                 img_start_tog <= ~img_start_tog;
+            if (l_done_evt[NUM_LAYERS-1])   img_done_tog  <= ~img_done_tog;
+        end
+    end
+    wire [2:0] scope = SCOPE_OUT ? {clk_div[4], img_done_tog, img_start_tog} : 3'b000;
+    assign led = ~{scope, |ovf, dump_busy, seq_busy};
 
 endmodule

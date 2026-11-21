@@ -34,6 +34,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from torch.utils.data import DataLoader, Subset
 
 from mnist_fpga.datasets import get_mnist_loaders
 from mnist_fpga.models import MLP
@@ -99,6 +100,8 @@ def main() -> None:
     p.add_argument("--data-dir", default="data")
     p.add_argument("--out", default="checkpoints/mlp_int8_hw.npz")
     p.add_argument("--calib-images", type=int, default=5000)
+    p.add_argument("--calib-seed", type=int, default=0,
+                   help="seed for drawing the calibration images from the training set")
     args = p.parse_args()
 
     ckpt = torch.load(args.checkpoint, map_location="cpu")
@@ -110,8 +113,11 @@ def main() -> None:
     fp32_acc = evaluate(model, test_loader, torch.device("cpu"))
     print(f"fp32 test_acc={fp32_acc:.4f}")
 
-    x_cal, _ = collect(train_loader)
-    x_cal = x_cal[: args.calib_images]
+    # calibration images: a seeded draw from the training split, so the shifts are reproducible
+    # (the training loader shuffles with the global RNG, which made them change between runs)
+    train_set = train_loader.dataset
+    pick = np.random.default_rng(args.calib_seed).permutation(len(train_set))[: args.calib_images]
+    x_cal, _ = collect(DataLoader(Subset(train_set, pick.tolist()), batch_size=train_loader.batch_size))
     x_val, y_val = collect(val_loader)
     x_test, y_test = collect(test_loader)
 
