@@ -213,3 +213,7 @@ knobs.
 
 For the exploration notebook: `pip install -e ".[notebook]"`, then
 `jupyter notebook notebooks/01_train_mnist.ipynb`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
