@@ -664,6 +664,117 @@ Budget: 20,736 LUT4, 15,552 DFF, 46 BSRAM, 96 MULT9X9 (see README).
 
   Best passing: M4 @ 72 MHz = 322,689 images/s = 6.0x v1@27 and 2.3x v1@72 (its own best). Post-route STA Fmax was 127-151 MHz for every build, so STA does not predict the failures. M1/M2 fail already at 72 MHz (bracket 63-72 MHz); M3/M4 hold 72 and fail at 81. Only one seed per point; 72 MHz being a pass for M3/M4 but a fail for M1/M2 may be placement luck rather than a real ceiling difference. Board left with M4 @ 72 MHz.
 
+## 2026-10-01 — 72->81 MHz hardware cliff fixed: two-stage MAC (commit 3871a2c) confirmed on hardware
+
+> **Note (added 2026-12-06):** this entry and the next were written on a second machine on a parallel branch
+> and merged later; the commit hashes they cite are from that branch. The 2026-10-03 entry below records a
+> separate 81 MHz build that gave 4/8. The figures quoted in the README come from the later 99 MHz build.
+
+- **Problem**: the 72-81 MHz hardware ceiling from the 2026-09-28/29 sweep
+  entries above was never root-caused on real silicon, only bracketed.
+  Separately, commit `3871a2c` ("neuron: two-stage MAC...") had already
+  rewritten `neuron.v` to register the multiply product before
+  accumulating it, per that commit's own comment: "unpipelined, BRAM ->
+  MULT9X9 -> adder -> adder failed on hardware above ~72 MHz" -- but that
+  fix was only ever simulated (new `neuron_tb.v` case, `run_tests.sh`
+  17/17 pass), never built or flashed.
+- **Cause**: confirmed. The single-cycle `acc <= acc + x_in*w_in + b_in`
+  (old `neuron.v`) chains a BRAM read, a MULT9X9, and two adds in one
+  clock with no internal pipeline register, a long enough real-silicon
+  path to fail setup above ~72 MHz even though nextpnr's STA reported
+  127-164 MHz Fmax for every build in this range (STA was never
+  predictive here, as already noted on 2026-09-28).
+- **Change**: none this session -- `rtl/src/neuron.v`'s two-stage MAC was
+  already committed at HEAD (`3871a2c`). This entry is the hardware
+  validation that commit was missing. Rebuilt the patched chipdb
+  (`tools/build_patched_chipdb.sh`) and `rtl/build.sh` at `USE_PLL=1`,
+  `PLL_IDIV_SEL=2`, `PLL_FBDIV_SEL=8`, `PLL_ODIV_SEL=8`, `FREQ=81`
+  (same divider triple as the earlier 81 MHz failure).
+- **Result**: flashed (SRAM, `openFPGALoader`) and ran `tools/board.py
+  batch` twice, random test weights, COM4: **8/8 correct both runs**,
+  including images 2/5/6/7 -- the exact images that deterministically
+  failed (predicted 0 instead of 1/6/6/8) in the pre-fix 2026-09-28
+  entry. 375 cycles/image (201/136/37, one more than M4's 374 from the
+  extra MAC pipeline stage), image period 203 cycles, 360,802 images/s at
+  81 MHz -- both higher accuracy *and* higher throughput than the
+  previous best passing config (322,689 images/s @ 72 MHz, M4). Resource
+  cost: LUT4 12,653 (61%), ALU 6,502 (41%), DFF 5,725 (36%), BSRAM 29
+  (63%), MULT9X9 80 (83%) -- not materially different from M4. STA
+  post-route 164.20 MHz. 90 MHz and 99 MHz builds were started to map the
+  new ceiling further but not completed/tested this session -- left for
+  a follow-up.
+
+## 2026-10-01 — v3 binary-weight fully-parallel network: sim passes, but doesn't fit (design.md §15 hypothesis falsified)
+
+- **Problem**: built design.md §15's "absolute fastest" fork as a standalone
+  core (`sum_tree.v`, `binary_neuron.v`, `binary_layer.v`, `binary_network.v`,
+  `gen_binary_network_tb_hex.py`, `binary_network_tb.v`): binary (+-1) weights
+  (conditional-negate instead of MULT9X9), every layer fully unrolled and
+  combinational (balanced adder tree, no serial MAC loop), 3 layers chained
+  with one output register each. First simulation run (64 random +-1-weight
+  images, `iverilog`/`vvp`) gave 30/64 streamed-label mismatches.
+- **Cause (sim failures, confirmed)**: two independent bugs in the testbench,
+  not the RTL:
+  1. `gen_binary_network_tb_hex.py`'s bias range (copied from
+     `gen_network_tb_hex.py`, tuned for *full-range* int8 weights) swamped
+     the signal from *binary* +-1 weights, which carry ~74x less energy per
+     term (`E[(w*x)^2] = Var(x)` instead of `Var(w)*Var(x)`); every image
+     collapsed to the same label (`labels seen: [6]`) even before any RTL
+     ran. Confirmed by hand-computing per-layer raw-sum vs. bias range in a
+     scratch script. Fixed by shrinking `SHIFT` to 6 and giving each layer
+     its own, much smaller bias range (the three layers' signal magnitudes
+     differ by ~10x each, so one global range doesn't work either).
+  2. `binary_network_tb.v` read `label` immediately after `@(posedge clk)`,
+     in the same simulation time step as the layer registers'
+     `out <= stage` non-blocking updates -- a classic NBA race that sees the
+     *pre*-edge value, making the DUT look like it needs one extra cycle of
+     latency (3) than it actually has (2). Confirmed by instrumenting the
+     failures: every mismatch exactly equaled `g_label[t-3]`, not
+     `g_label[t-2]`. Fixed with a `#1` settle delay before sampling, which
+     let `LATENCY=2` (the original, correct hand-derivation) pass cleanly.
+- **Cause (resource infeasibility, confirmed)**: a synth-only Yosys pass
+  (`synth_gowin -run :map_luts; abc -lut 4:8`) on *just* a layer-3-sized
+  (32 inputs, 10 neurons) `binary_layer.v` instance -- the cheapest of the
+  three, per design.md's own suggestion to test it first -- gave **5,091
+  LUT4**-equivalents and 878 ALU cells, with **0 memories inferred**. That
+  is already 25% of the whole chip's 20,736-LUT4 budget for the smallest
+  layer alone, and a full 3-layer synth attempt (actual geometry, not
+  scaled) ballooned past 680,000 pre-optimization cells and was killed
+  after 2+ minutes without finishing `opt_merge`. Ruled out "Yosys just
+  isn't folding the `$readmemb` reg array to constants" as the cause by a
+  controlled comparison: the same 32->10 layer with weights/biases spliced
+  in as true Verilog elaboration-time constants (generate-time literals,
+  not a loaded `reg` array) synthesized to **7,533 LUT4** / 1,424 ALU --
+  *worse*, not better. So design.md §15.2.B/15.3/15.4's central assumption
+  (constant-indexed weight ROMs fold away, making full unroll cheap) does
+  not hold with this Yosys/synth_gowin flow; the real cost is simply that
+  every one of the ~12,544+2,048+320 = 14,912 weighted terms across the
+  network needs its own real conditional-negate-and-add logic once nothing
+  is time-multiplexed, constant weights or not.
+- **Change**: `gen_binary_network_tb_hex.py` (per-layer bias ranges,
+  `SHIFT=6`, documented why); `binary_network_tb.v` (`#1` settle delay
+  before sampling, `SHIFT1/2/3=6` on the DUT instantiation, matching
+  `satr`). No RTL change -- `sum_tree.v`/`binary_neuron.v`/`binary_layer.v`/
+  `binary_network.v` were correct as first written; only the testbench had
+  bugs.
+- **Result**: `binary_network_tb.v` **ALL PASS** (64/64 streamed labels
+  correct, `LATENCY=2` confirmed empirically, matching the architectural
+  derivation in the header comments -- true 1-image/clock steady-state
+  throughput). Resource measurement: layer 3 alone (cheapest) = 5,091 LUT4
+  / 878 ALU / 0 BSRAM; extrapolating by term count (not independently
+  synthesized) puts the full 196->64->32->10 network around 237,000 LUT4,
+  ~11.4x the Tang Nano 20K's entire 20,736-LUT4 budget. **Full
+  parallelization of this network is not resource-feasible on this FPGA**,
+  binary weights or not -- the win from dropping MULT9X9 (0 used here, vs.
+  80-90 in `network.v`'s wave-serial architecture) doesn't offset the cost
+  of unrolling every term combinationally. This core is correct and kept
+  as a standalone, simulation-verified reference (not wired into
+  `mnist_accelerator.v`); a resource-feasible "maximum throughput" design
+  would need to keep some time-multiplexing (e.g. per-layer pools, as in
+  the v2 M-series above) rather than fully unrolling all three layers at
+  once. `docs/design.md` §15 updated to mark this hypothesis falsified
+  with these numbers.
+
 ## 2026-10-03 — PLL build at 99 MHz, trained model, seeds 1–3
 
 - **Problem**: `MODEL_DIR=rtl/generated USE_PLL=1 FREQ=99` fails timing on
